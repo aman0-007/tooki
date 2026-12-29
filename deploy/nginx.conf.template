@@ -1,0 +1,63 @@
+# Serves the dashboard and puts the gateway's two ports behind one address:
+#   /            the built dashboard
+#   /api, /docs  control plane (REST API, live log, API reference)
+#   /gw          data plane, for the "Try it" tab only. Callers use the data plane port directly.
+map $http_x_forwarded_proto $forwarded_proto {
+    default $http_x_forwarded_proto;
+    ""      $scheme;
+}
+
+server {
+    listen 8080;
+    server_name _;
+    root /usr/share/nginx/html;
+    server_tokens off;
+    client_max_body_size 0; # the gateway has its own limit
+
+    gzip on;
+    gzip_types text/css application/javascript image/svg+xml application/manifest+json;
+
+    proxy_http_version 1.1;
+    proxy_set_header Connection "";
+    proxy_set_header Host $http_host; # the control plane compares it with Origin
+    proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $forwarded_proto;
+
+    location /api/ {
+        proxy_pass http://${CONTROL_PLANE};
+    }
+    location = /api/logs/stream {
+        proxy_pass http://${CONTROL_PLANE};
+        proxy_buffering off;
+        proxy_read_timeout 1h;
+    }
+    location /docs {
+        proxy_pass http://${CONTROL_PLANE};
+    }
+
+    # The dashboard session must never reach a backend, and a backend must never set a cookie here.
+    location /gw/ {
+        proxy_pass http://${DATA_PLANE}/;
+        proxy_set_header Connection "";
+        proxy_set_header Host $http_host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $forwarded_proto;
+        proxy_set_header Cookie "";
+        proxy_hide_header Set-Cookie;
+        # An answer opened as a page must not run as part of the dashboard.
+        add_header Content-Security-Policy "sandbox" always;
+        add_header X-Content-Type-Options "nosniff" always;
+    }
+
+    location /assets/ {
+        add_header Cache-Control "public, max-age=31536000, immutable";
+        try_files $uri =404;
+    }
+    location / {
+        add_header Cache-Control "no-cache";
+        add_header Content-Security-Policy "default-src 'self'; img-src 'self' data:; object-src 'none'; base-uri 'none'; frame-ancestors 'none'" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "no-referrer" always;
+        try_files $uri /index.html;
+    }
+}

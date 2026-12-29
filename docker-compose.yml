@@ -1,6 +1,7 @@
 services:
   postgres:
     image: postgres:16-alpine
+    restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
@@ -14,10 +15,24 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
-    networks: [gwx]
+    networks: [tooki]
+
+  # Applies new database migrations, then exits. The gateway waits for it.
+  migrate:
+    image: migrate/migrate:v4.18.1
+    command: ["-path=/migrations", "-database=${DATABASE_URL}", "up"]
+    volumes:
+      - ./backend/internal/database/migrations:/migrations:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [tooki]
 
   redis:
     image: redis:7-alpine
+    restart: unless-stopped
+    # When memory is full, drop what expires soonest: cached answers go before login sessions.
+    command: ["redis-server", "--maxmemory", "${REDIS_MAXMEMORY:-256mb}", "--maxmemory-policy", "volatile-ttl"]
     ports:
       - "127.0.0.1:${HOST_REDIS_PORT:-6379}:6379"
     volumes:
@@ -27,15 +42,21 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
-    networks: [gwx]
+    networks: [tooki]
 
   gateway:
     build:
       context: .
       dockerfile: backend/Dockerfile
+    restart: unless-stopped
     env_file: .env
     environment:
-      UPSTREAM_ALLOW_CIDRS: 172.28.0.10/32
+      # The ports inside the container are fixed; change the HOST_* ones instead.
+      DATA_PLANE_PORT: 8080
+      CONTROL_PLANE_PORT: 8081
+      OPENAPI_PATH: /docs/openapi.yaml
+      # The dashboard container forwards client addresses; add your own proxies in .env.
+      TRUSTED_PROXIES: 172.28.0.20/32${TRUSTED_PROXIES:+,${TRUSTED_PROXIES}}
     ports:
       - "127.0.0.1:${HOST_DATA_PLANE_PORT:-8080}:8080"
       - "127.0.0.1:${HOST_CONTROL_PLANE_PORT:-8081}:8081"
@@ -44,20 +65,49 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "/gateway", "healthcheck"]
       interval: 5s
       timeout: 3s
       retries: 10
-    networks: [gwx]
+    networks: [tooki]
+
+  dashboard:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+      args:
+        VITE_GATEWAY_URL: ${VITE_GATEWAY_URL:-http://localhost:8080}
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${HOST_DASHBOARD_PORT:-3000}:8080"
+    depends_on:
+      gateway:
+        condition: service_healthy
+    networks:
+      tooki:
+        ipv4_address: 172.28.0.20
+
+  # A practice backend that echoes what it gets: docker compose --profile demo up -d
+  # Use http://demo:8080/anything as the backend URL. .env.example lets the gateway call this one address.
+  demo:
+    image: mccutchen/go-httpbin:v2.9.2
+    profiles: [demo]
+    networks:
+      tooki:
+        ipv4_address: 172.28.0.10
 
 volumes:
   pgdata:
   redisdata:
 
 networks:
-  gwx:
-    name: gwx
+  tooki:
+    name: tooki
     ipam:
       config:
         - subnet: 172.28.0.0/16
+          # Automatic addresses come from here, so they never take the two fixed ones.
+          ip_range: 172.28.1.0/24
