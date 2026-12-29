@@ -8,6 +8,7 @@ backend/bin/
 # frontend
 frontend/node_modules/
 frontend/dist/
+frontend/dist-site/
 PROGRESS.md
 CLAUDE.md
 .key

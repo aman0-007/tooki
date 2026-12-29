@@ -99,7 +99,13 @@ const Section = ({ id, title, lead, children }: { id: string; title: string; lea
   </section>
 )
 
-export default function Landing() {
+/** Set on the public website, which has no gateway behind it: nothing to log in to, so links go to the repository. */
+export type Site = { repo: string; start: string; api: string; preview: ReactNode }
+
+export default function Landing({ site }: { site?: Site }) {
+  const docs = site?.api ?? DOCS_URL
+  const github = site?.repo ?? GITHUB_URL
+  const start = (label: string, cls: string) => site ? <a href={site.start} className={cls}>{label}</a> : <Link to="/signup" className={cls}>{label}</Link>
   useTitle('')
   const { dark, toggle } = useTheme()
   return (
@@ -107,9 +113,9 @@ export default function Landing() {
       <a href="#top" className="sr-only z-[80] rounded-full bg-sun px-4 py-2 font-semibold text-[#3b0f1e] focus:not-sr-only focus:fixed focus:top-2 focus:left-2">Skip to content</a>
       <header className="flex h-20 items-center gap-1 sm:h-24">
         <Link to="/" aria-label="Tooki home" className="mr-auto rounded-md"><Logo size={44} /></Link>
-        <span className="hidden sm:block"><a href={DOCS_URL} className={buttonClass('ghost')}>API reference</a></span>
+        <span className="hidden sm:block"><a href={docs} className={buttonClass('ghost')}>API reference</a></span>
         <button type="button" onClick={toggle} aria-label={dark ? 'Switch to light theme' : 'Switch to dark theme'} className="grid size-11 cursor-pointer place-items-center rounded-full text-muted hover:bg-surface hover:text-fg">{dark ? <Sun className="size-5" /> : <Moon className="size-5" />}</button>
-        <Link to="/login" className={buttonClass('secondary')}>Log in</Link>
+        {site ? <a href={site.repo} className={buttonClass('secondary')}>GitHub</a> : <Link to="/login" className={buttonClass('secondary')}>Log in</Link>}
       </header>
 
       <main id="top">
@@ -120,7 +126,7 @@ export default function Landing() {
               Tooki is an API gateway you run yourself. It stands at the door, checks every caller’s key, slows down the pushy ones and tells you who came.
             </p>
             <div className="mt-9 flex flex-wrap gap-3">
-              <Link to="/signup" className={buttonClass('primary', 'lg')}>Put up your first door</Link>
+              {start('Put up your first door', buttonClass('primary', 'lg'))}
               <a href="#latches" className={buttonClass('secondary', 'lg')}>See the five latches</a>
             </div>
           </div>
@@ -134,6 +140,8 @@ export default function Landing() {
         <Section id="try" title="One header and you’re in" lead="Point your callers at the gateway and give them a key. The rest of the request stays as it is.">
           <CodeBlock className="mt-10" variants={[{ label: 'curl', code: curl }, { label: 'JavaScript', code: js }]} />
         </Section>
+
+        {site?.preview && <Section id="lookout" title="See who came" lead="The dashboard shows who got in, who was turned away and why, as it happens.">{site.preview}</Section>}
 
         <Section id="limits" title="What it won’t do">
           <ul className="mt-10 grid gap-5 md:grid-cols-3">
@@ -150,16 +158,16 @@ export default function Landing() {
           <div>
             <h2 id="cta-h" className="font-display text-4xl sm:text-5xl">Knock, knock</h2>
             <p className="mt-4 max-w-md text-lg text-on-ink-muted">Make a workspace, put up a door in front of your API and send a first request. It takes a few minutes.</p>
-            <Link to="/signup" className={buttonClass('sun', 'lg', 'mt-7')}>Get started</Link>
+            {start('Get started', buttonClass('sun', 'lg', 'mt-7'))}
           </div>
         </section>
       </main>
 
       <footer className="flex flex-wrap items-center gap-x-2 gap-y-3 py-10">
         <span className="mr-auto text-muted">Tooki {__APP_VERSION__}</span>
-        <a href={DOCS_URL} className={buttonClass('ghost', 'sm')}>API reference</a>
-        {GITHUB_URL && <a href={GITHUB_URL} rel="noopener noreferrer" className={buttonClass('ghost', 'sm')}>GitHub</a>}
-        <Link to="/login" className={buttonClass('ghost', 'sm')}>Log in</Link>
+        <a href={docs} className={buttonClass('ghost', 'sm')}>API reference</a>
+        {github && <a href={github} rel="noopener noreferrer" className={buttonClass('ghost', 'sm')}>GitHub</a>}
+        {!site && <Link to="/login" className={buttonClass('ghost', 'sm')}>Log in</Link>}
       </footer>
     </div>
   )

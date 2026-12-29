@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/brand/icon.svg" alt="Tooki logo: a white cockatoo whose beak is a keyhole" width="128">
+  <a href="https://aman0-007.github.io/tooki/"><img src="docs/brand/icon.svg" alt="Tooki logo: a white cockatoo whose beak is a keyhole" width="128"></a>
 </p>
 
 <h1 align="center">Tooki</h1>
@@ -10,11 +10,11 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/aman0-007/gatewayx/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/aman0-007/gatewayx/ci.yml?branch=main&style=flat-square&label=tests" alt="Test status"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/github/license/aman0-007/gatewayx?style=flat-square&color=8edac9" alt="MIT license"></a>
-  <a href="https://github.com/aman0-007/gatewayx/stargazers"><img src="https://img.shields.io/github/stars/aman0-007/gatewayx?style=flat-square&color=ffd034" alt="GitHub stars"></a>
-  <a href="https://github.com/aman0-007/gatewayx/issues"><img src="https://img.shields.io/github/issues/aman0-007/gatewayx?style=flat-square&color=e23d2e" alt="Open issues"></a>
-  <a href="https://github.com/aman0-007/gatewayx/commits/main"><img src="https://img.shields.io/github/last-commit/aman0-007/gatewayx?style=flat-square&color=3b0f1e" alt="Last commit"></a>
+  <a href="https://github.com/aman0-007/tooki/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/aman0-007/tooki/ci.yml?branch=main&style=flat-square&label=tests" alt="Test status"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/github/license/aman0-007/tooki?style=flat-square&color=8edac9" alt="MIT license"></a>
+  <a href="https://github.com/aman0-007/tooki/stargazers"><img src="https://img.shields.io/github/stars/aman0-007/tooki?style=flat-square&color=ffd034" alt="GitHub stars"></a>
+  <a href="https://github.com/aman0-007/tooki/issues"><img src="https://img.shields.io/github/issues/aman0-007/tooki?style=flat-square&color=e23d2e" alt="Open issues"></a>
+  <a href="https://github.com/aman0-007/tooki/commits/main"><img src="https://img.shields.io/github/last-commit/aman0-007/tooki?style=flat-square&color=3b0f1e" alt="Last commit"></a>
 </p>
 
 <p align="center">
@@ -27,11 +27,13 @@
 </p>
 
 <p align="center">
+  <a href="https://aman0-007.github.io/tooki/"><strong>🐦 Knock on the demo</strong></a>
+  &nbsp;·&nbsp;
   <a href="#open-your-first-door"><strong>🚪 Open your first door</strong></a>
   &nbsp;·&nbsp;
   <a href="docs/openapi.yaml"><strong>📖 API reference</strong></a>
   &nbsp;·&nbsp;
-  <a href="https://github.com/aman0-007/gatewayx/issues/new"><strong>🐞 Report a bug</strong></a>
+  <a href="https://github.com/aman0-007/tooki/issues/new"><strong>🐞 Report a bug</strong></a>
 </p>
 
 <p align="center">
@@ -80,7 +82,7 @@ latches, and they put their crest up when something is wrong. So does this one.
 You need Docker with Compose, and `make` and `openssl`.
 
 ```bash
-git clone https://github.com/aman0-007/gatewayx.git tooki
+git clone https://github.com/aman0-007/tooki.git
 cd tooki
 make setup   # writes .env with a fresh encryption key
 make demo    # starts everything, plus a small backend to practise on
@@ -192,6 +194,9 @@ export TEST_REDIS_URL='redis://localhost:6379/9'
 The API is described in [`docs/openapi.yaml`](docs/openapi.yaml). After changing it, run `npm run gen:api` in `frontend/`.
 Every push and pull request runs the tests and starts the whole stack in Docker ([`ci.yml`](.github/workflows/ci.yml)).
 
+The [website](https://aman0-007.github.io/tooki/) is the landing page on its own, published by [`pages.yml`](.github/workflows/pages.yml).
+Build it with `npm run build:site`. There is no server behind it, so it links here instead of to a login.
+
 ## Project layout
 
 | Path | What is there |
@@ -216,7 +221,7 @@ uses the same addresses, so the new one can't start next to it. Your data is not
 
 ## Contributing
 
-Found a bug or have an idea? [Open an issue](https://github.com/aman0-007/gatewayx/issues/new). For a pull request,
+Found a bug or have an idea? [Open an issue](https://github.com/aman0-007/tooki/issues/new). For a pull request,
 please run `make lint` and `make test` first, and read the [design rules](docs/DESIGN.md) before changing the look.
 
 ## License
