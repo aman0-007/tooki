@@ -1,6 +1,6 @@
-# GateWayX
+# Tooki
 
-**GateWayX** is a multi-tenant, self-hosted API Gateway, Reverse Proxy, and Rate-Limiting Control Plane built with **Go, Redis, PostgreSQL, and React (TypeScript)**.
+**Tooki** is a multi-tenant, self-hosted API Gateway, Reverse Proxy, and Rate-Limiting Control Plane built with **Go, Redis, PostgreSQL, and React (TypeScript)**.
 
 It sits in front of developers' backend APIs as a single, protected front door, providing API key authentication, distributed sliding-window rate limits, circuit breaking, response caching, and Layer 7 abuse protection, with near real-time traffic analytics in a web dashboard.
 
@@ -10,7 +10,7 @@ It sits in front of developers' backend APIs as a single, protected front door, 
 
 ## 1. Architecture Overview
 
-GateWayX is split into two logical planes inside a single Go codebase, served on separate ports:
+Tooki is split into two logical planes inside a single Go codebase, served on separate ports:
 
 1. **Data Plane (Reverse Proxy):** Handles live traffic. Reads route configs, API key hashes, cached responses and rate-limit counters from Redis, falling back to PostgreSQL for routes and keys on a cache miss. Only the IP/key blocklist and fallback limiter live in Go memory.
 2. **Control Plane (Management API & React Dashboard):** Handles developer authentication, route management, API key lifecycle and analytics, backed by PostgreSQL.
@@ -19,9 +19,9 @@ The latency target is under 2 ms of added overhead at p50 on a local network. Th
 
 ```text
 [ End Client / App ]
-        │  HTTPS + X-API-Key: gwx_live_...
+        │  HTTPS + X-API-Key: tki_live_...
         ▼
-[ GateWayX Data Plane (Go) ]
+[ Tooki Data Plane (Go) ]
    ├── 1. Panic Recovery (outermost)
    ├── 2. Request ID + Async Logging wrapper (records every outcome)
    ├── 3. L7 Shield (IP throttling, timeouts, body caps, L1 blocklist)
@@ -54,7 +54,7 @@ The order matters: unauthenticated or rate-limited requests never take a bulkhea
 | **Frontend Dashboard** | React + TypeScript + Vite + Tailwind CSS | Developer control plane UI |
 | **Charts & Live Feed** | Recharts + Server-Sent Events (SSE) | Metrics, latency percentiles, live log stream |
 | **Infrastructure** | Docker & Docker Compose | Local deployment |
-| **TLS** | Caddy, Nginx or a load balancer | Terminates HTTPS in front of GateWayX |
+| **TLS** | Caddy, Nginx or a load balancer | Terminates HTTPS in front of Tooki |
 
 ---
 
@@ -94,7 +94,7 @@ CREATE TABLE routes (
 
 ### `api_keys`
 
-> Raw keys (`gwx_live_...`) are generated with `crypto/rand`, shown **once**, and never stored. Only the SHA-256 hash and a short display prefix are persisted.
+> Raw keys (`tki_live_...`) are generated with `crypto/rand`, shown **once**, and never stored. Only the SHA-256 hash and a short display prefix are persisted.
 
 ```sql
 CREATE TABLE api_keys (
@@ -162,12 +162,12 @@ Counters are aggregated in memory for every routed request and flushed periodica
 1. **Aman** signs up in the dashboard (workspace slug `aman`).
 2. He registers `https://aman-backend.example.com` under `/funds` with a limit of `60 req/min` and an optional cache TTL such as `30s`.
 3. He generates an API key scoped to that route.
-4. GateWayX saves the route and key hash to PostgreSQL, then updates Redis.
-5. Aman configures his backend to require the shared secret header that GateWayX injects.
+4. Tooki saves the route and key hash to PostgreSQL, then updates Redis.
+5. Aman configures his backend to require the shared secret header that Tooki injects.
 
 ### Step 2: Live Client Request
 
-1. A client calls `https://api.gatewayx.com/aman/funds/nav` with `X-API-Key: gwx_live_...`.
+1. A client calls `https://api.tooki.example/aman/funds/nav` with `X-API-Key: tki_live_...`.
 2. **Shield:** checks the blocklist, per-IP limits and header/body limits.
 3. **Route match:** resolves `aman` + `/funds`. Unknown routes return `404`.
 4. **Auth:** hashes the key and checks Redis, then PostgreSQL. Missing, unknown or revoked keys return `401`. A key for another route returns `403`.
@@ -241,9 +241,9 @@ Enable caching only for responses that are the same for every client of the rout
 
 ---
 
-## 7. How GateWayX Protects Itself
+## 7. How Tooki Protects Itself
 
-All traffic passes through GateWayX, so an attack on **User A** must not crash the gateway or starve **User B**:
+All traffic passes through Tooki, so an attack on **User A** must not crash the gateway or starve **User B**:
 
 1. **IP / CIDR throttling:** a `net.Listener` wrapper caps open connections per IP, and burst limits temporarily ban abusive addresses.
 2. **L1 block cache:** banned clients are rejected from Go memory without touching Redis.
@@ -303,7 +303,7 @@ The details follow.
 ## 9. Project Structure
 
 ```text
-gatewayx/
+tooki/
 ├── docker-compose.yml
 ├── Makefile                      # migrate-up, test, load-test
 ├── .env.example
@@ -345,8 +345,8 @@ gatewayx/
 ### Run Locally
 
 ```bash
-git clone https://github.com/<your-username>/gatewayx.git
-cd gatewayx
+git clone https://github.com/<your-username>/tooki.git
+cd tooki
 cp .env.example .env
 docker compose up --build -d
 make migrate-up
@@ -360,7 +360,7 @@ For local testing, give the mock upstream a fixed address in `docker-compose.yml
 2. Run a burst test:
 
    ```bash
-   echo "GET http://localhost:8080/aman/test" | vegeta attack -header "X-API-Key: gwx_live_..." -rate=100 -duration=10s | vegeta report
+   echo "GET http://localhost:8080/aman/test" | vegeta attack -header "X-API-Key: tki_live_..." -rate=100 -duration=10s | vegeta report
    ```
 
 3. Expect about 60 `200` responses (the first `X-Cache: MISS`, later ones mostly `HIT`) and about 940 `429` responses.

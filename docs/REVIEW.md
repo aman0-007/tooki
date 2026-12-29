@@ -1,4 +1,4 @@
-# GateWayX security and correctness review (Step 11, Phase 1)
+# Tooki security and correctness review (Step 11, Phase 1)
 
 Scope: read-only audit of the code on branch `step-11-review-and-fix` against SPEC sections 1, 5, 6, 7.
 Method: code reading only. Tests, govulncheck, npm audit and lint were **not** run. No CI output was supplied, so none is included.
