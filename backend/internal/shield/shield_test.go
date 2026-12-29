@@ -74,15 +74,15 @@ func TestAuthFailLimit(t *testing.T) {
 
 func TestKeyBlockLastsUntilRetryAfter(t *testing.T) {
 	s, now := newTest(Config{})
-	s.BlockKey("r1", "h1", 3*time.Second)
-	if _, b := s.KeyBlocked("r1", "h1"); !b {
+	s.BlockKey("r1", "h1", 60, 3*time.Second)
+	if _, _, b := s.KeyBlocked("r1", "h1"); !b {
 		t.Fatal("not blocked")
 	}
-	if _, b := s.KeyBlocked("r2", "h1"); b {
+	if _, _, b := s.KeyBlocked("r2", "h1"); b {
 		t.Error("other route blocked")
 	}
 	*now = now.Add(3 * time.Second)
-	if _, b := s.KeyBlocked("r1", "h1"); b {
+	if _, _, b := s.KeyBlocked("r1", "h1"); b {
 		t.Error("still blocked after Retry-After")
 	}
 }
@@ -92,7 +92,7 @@ func TestCleanupRemovesExpired(t *testing.T) {
 	s.check(ip("1.1.1.1"))
 	s.check(ip("1.1.1.1")) // ban
 	s.AuthFailed(ip("2.2.2.2"))
-	s.BlockKey("r", "k", time.Second)
+	s.BlockKey("r", "k", 60, time.Second)
 	*now = now.Add(5 * time.Second)
 	s.Cleanup()
 	if len(s.banned)+len(s.burst)+len(s.fails)+len(s.keys) != 0 {

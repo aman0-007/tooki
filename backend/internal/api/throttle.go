@@ -2,13 +2,13 @@ package api
 
 import (
 	"context"
-	"net"
 	"net/http"
-	"strconv"
 	"sync"
 	"time"
 
+	"gatewayx/internal/clientip"
 	"gatewayx/internal/httpx"
+	"gatewayx/internal/shield"
 )
 
 // Limits for the unauthenticated auth endpoints (review finding H-1).
@@ -76,11 +76,17 @@ func (t *authThrottle) allowIP(ip string) bool {
 }
 
 // emailLocked reports whether the email has too many recent failed logins.
-func (t *authThrottle) emailLocked(email string) bool {
+func (t *authThrottle) emailLocked(email string) bool { return t.lockedFor(email) > 0 }
+
+// lockedFor is how long the email stays locked (0 = not locked).
+func (t *authThrottle) lockedFor(email string) time.Duration {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	w := t.fail[email]
-	return w != nil && t.now().Sub(w.start) < authFailWindow && w.n >= t.failLimit
+	if w == nil || w.n < t.failLimit {
+		return 0
+	}
+	return max(0, authFailWindow-t.now().Sub(w.start))
 }
 
 func (t *authThrottle) recordFailure(email string) {
@@ -123,18 +129,14 @@ func (t *authThrottle) acquire(ctx context.Context) (release func(), ok bool) {
 
 // ipAllowed writes the 429 and reports false when the caller's IP is over its limit.
 func (s *Server) ipAllowed(w http.ResponseWriter, r *http.Request) bool {
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		host = r.RemoteAddr
-	}
-	if s.thr.allowIP(host) {
+	if s.thr.allowIP(clientip.LimitKey(clientip.Resolve(r, s.TrustedProxies)).String()) {
 		return true
 	}
-	tooMany(w)
+	tooMany(w, authIPWindow)
 	return false
 }
 
-func tooMany(w http.ResponseWriter) {
-	w.Header().Set("Retry-After", strconv.Itoa(int(authIPWindow.Seconds())))
+func tooMany(w http.ResponseWriter, wait time.Duration) {
+	w.Header().Set("Retry-After", shield.RetrySecs(wait))
 	httpx.Error(w, http.StatusTooManyRequests, "too many attempts, try again later")
 }

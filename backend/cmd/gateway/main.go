@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/redis/go-redis/v9"
 
 	"gatewayx/internal/api"
 	"gatewayx/internal/cache"
@@ -27,6 +26,7 @@ import (
 	"gatewayx/internal/middleware"
 	"gatewayx/internal/proxy"
 	"gatewayx/internal/ratelimit"
+	"gatewayx/internal/redisx"
 	"gatewayx/internal/resilience"
 	"gatewayx/internal/routecache"
 	"gatewayx/internal/secrets"
@@ -68,15 +68,11 @@ func main() {
 	}
 	defer pool.Close()
 
-	ropts, err := redis.ParseURL(cfg.RedisURL)
+	rdb, err := redisx.Open(cfg.RedisURL, cfg.DepTimeout)
 	if err != nil {
 		log.Error("invalid REDIS_URL")
 		os.Exit(1)
 	}
-	ropts.DialTimeout = cfg.DepTimeout
-	ropts.ReadTimeout = cfg.DepTimeout
-	ropts.WriteTimeout = cfg.DepTimeout
-	rdb := redis.NewClient(ropts)
 	defer rdb.Close()
 
 	box, err := secrets.New(cfg.EncryptionKey)
@@ -91,7 +87,7 @@ func main() {
 	}
 
 	q := db.New(pool)
-	routes := routecache.New(rdb, q, cfg.DepTimeout)
+	routes := routecache.New(rdb, q, cfg.RedisTimeout)
 	keys := keycache.New(rdb, q, cfg.RedisTimeout)
 	hub := logstream.New()
 	rec := logger.New(logger.PGStore{Q: q}, log, logger.Options{Buffer: cfg.LogBuffer, BatchSize: cfg.LogBatchSize, Hub: hub})
@@ -116,13 +112,13 @@ func main() {
 		Breakers: guards,
 		Pool:     pool, Redis: rdb, Box: box, Routes: routes, Keys: keys, Log: log, DepTimeout: cfg.DepTimeout,
 		SessionTTL: cfg.SessionTTL, CookieSecure: cfg.CookieSecure, AllowedOrigins: cfg.AllowedOrigins,
-		OpenAPI: spec, AllowCIDRs: allow, Hub: hub,
+		OpenAPI: spec, AllowCIDRs: allow, TrustedProxies: cfg.TrustedProxies, Hub: hub,
 	})
 	// Order: request ID, then logging (outside everything below, so every outcome is recorded),
 	// then recover, then the shield, then the proxy (route, auth, limiter, cache, bulkhead, breaker).
 	data := middleware.RequestID(rec.Middleware(middleware.Recover(log)(sh.Middleware(proxy.New(proxy.Options{
 		Routes: routes, Keys: keys, Limiter: ratelimit.New(rdb, cfg.RedisTimeout),
-		Box: box, AllowCIDRs: cfg.UpstreamAllowCIDR, MaxBodyBytes: cfg.MaxBodyBytes, Log: log,
+		Box: box, AllowCIDRs: cfg.UpstreamAllowCIDR, TrustedProxies: cfg.TrustedProxies, WriteTimeout: cfg.WriteTimeout, MaxBodyBytes: cfg.MaxBodyBytes, Log: log,
 		Cache: cache.New(rdb, cfg.RedisTimeout, cfg.CacheMaxBodyBytes), Guards: guards, Shield: sh,
 	})))))
 

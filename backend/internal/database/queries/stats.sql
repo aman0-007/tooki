@@ -18,7 +18,9 @@ SELECT date_bin(sqlc.arg(step)::interval, s.bucket_start, TIMESTAMPTZ '2000-01-0
        COALESCE(SUM(s.requests) FILTER (WHERE s.status_code BETWEEN 200 AND 299), 0)::bigint AS ok_2xx,
        COALESCE(SUM(s.requests) FILTER (WHERE s.status_code IN (401, 403)), 0)::bigint AS auth_4xx,
        COALESCE(SUM(s.requests) FILTER (WHERE s.status_code = 429), 0)::bigint AS limited_429,
-       COALESCE(SUM(s.requests) FILTER (WHERE s.status_code >= 500), 0)::bigint AS err_5xx
+       COALESCE(SUM(s.requests) FILTER (WHERE s.status_code >= 500), 0)::bigint AS err_5xx,
+       COALESCE(SUM(s.requests) FILTER (WHERE s.status_code < 500 AND s.status_code NOT BETWEEN 200 AND 299
+                                          AND s.status_code NOT IN (401, 403, 429)), 0)::bigint AS other
 FROM route_stats_minute s
 JOIN routes r ON r.id = s.route_id
 WHERE r.user_id = sqlc.arg(user_id) AND s.bucket_start >= sqlc.arg(since)
@@ -46,9 +48,11 @@ LIMIT 10;
 -- name: RecentLogs :many
 SELECT l.created_at, l.method, l.path, l.status_code, l.latency_ms, l.cache_hit,
        COALESCE(host(l.client_ip), '')::text AS client_ip,
-       COALESCE(r.path_prefix, '')::text AS path_prefix, l.request_id
+       COALESCE(r.path_prefix, '')::text AS path_prefix, l.request_id,
+       l.route_id
 FROM request_logs l
 LEFT JOIN routes r ON r.id = l.route_id
-WHERE l.user_id = $1
+WHERE l.user_id = sqlc.arg(user_id)
+  AND (sqlc.narg(route_id)::uuid IS NULL OR l.route_id = sqlc.narg(route_id))
 ORDER BY l.created_at DESC, l.id DESC
-LIMIT $2;
+LIMIT sqlc.arg(max_rows);

@@ -15,7 +15,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"context"
@@ -23,24 +22,22 @@ import (
 	"github.com/redis/go-redis/v9"
 	"golang.org/x/sync/singleflight"
 
+	"gatewayx/internal/backoff"
 	"gatewayx/internal/routecache"
 )
 
 const (
-	tagEntry = 'E'
+	tagEntry = 'F' // was 'E' before entries carried their age
 	tagVary  = 'V'
-	// After a Redis error the cache is skipped for this long, so an outage
-	// doesn't cost a timeout per request.
-	downFor = 500 * time.Millisecond
 )
 
 // Cache serves and fills cached responses.
 type Cache struct {
-	rdb       *redis.Client
-	timeout   time.Duration
-	maxBody   int64
-	sf        singleflight.Group
-	downUntil atomic.Int64 // unix nanos
+	rdb     *redis.Client
+	timeout time.Duration
+	maxBody int64
+	sf      singleflight.Group
+	gate    backoff.Gate // after a Redis error the cache is skipped for a moment
 }
 
 func New(rdb *redis.Client, redisTimeout time.Duration, maxBody int64) *Cache {
@@ -65,6 +62,7 @@ type entry struct {
 	vary   []string // canonical names from the response's Vary
 	varyID string   // hash of the leader's values for vary (singleflight followers compare it)
 	ttl    time.Duration
+	born   int64 // unix seconds at which the origin generated it, for the Age header
 }
 
 // Serve answers from the cache or calls upstream. upstream must write a normal
@@ -81,7 +79,7 @@ func (c *Cache) Serve(w http.ResponseWriter, r *http.Request, route routecache.R
 	}
 	q, err := url.ParseQuery(r.URL.RawQuery)
 	if r.Method != http.MethodGet || err != nil || r.Header.Get("Authorization") != "" ||
-		len(r.Header.Values("Cookie")) > 0 || r.Header.Get("Range") != "" || c.rdb == nil || c.isDown() {
+		len(r.Header.Values("Cookie")) > 0 || r.Header.Get("Range") != "" || c.rdb == nil || c.gate.Down() {
 		bypass()
 		return
 	}
@@ -89,7 +87,9 @@ func (c *Cache) Serve(w http.ResponseWriter, r *http.Request, route routecache.R
 
 	ent, err := c.lookup(r, base)
 	if err != nil {
-		c.markDown()
+		if r.Context().Err() == nil { // a client that left says nothing about Redis
+			c.gate.Trip()
+		}
 		bypass()
 		return
 	}
@@ -139,17 +139,14 @@ func (c *Cache) fetch(w http.ResponseWriter, r *http.Request, route routecache.R
 	}
 	ent.varyID = varyID(r, ent.vary)
 	if err := c.store(r, base, ent); err != nil {
-		c.markDown()
+		c.gate.Trip()
 	}
 	return ent
 }
 
-func (c *Cache) isDown() bool { return time.Now().UnixNano() < c.downUntil.Load() }
-func (c *Cache) markDown()    { c.downUntil.Store(time.Now().Add(downFor).UnixNano()) }
-
 func baseKey(route routecache.Route, r *http.Request, q url.Values) string {
 	h := sha256.New()
-	for _, s := range []string{route.ID, Version(route), r.Method, r.URL.Path, q.Encode()} { // Encode sorts by key
+	for _, s := range []string{route.ID, Version(route), r.Method, r.URL.EscapedPath(), q.Encode()} { // Encode sorts by key
 		h.Write([]byte(s))
 		h.Write([]byte{0})
 	}
@@ -216,28 +213,32 @@ func (c *Cache) store(r *http.Request, base string, e *entry) error {
 	return err
 }
 
+// entryHead is the tag, the birth time and the header length.
+const entryHead = 1 + 8 + 4
+
 func encode(e *entry) []byte {
 	hj, _ := json.Marshal(e.header)
-	b := make([]byte, 0, 5+len(hj)+len(e.body))
+	b := make([]byte, 0, entryHead+len(hj)+len(e.body))
 	b = append(b, tagEntry)
+	b = binary.BigEndian.AppendUint64(b, uint64(e.born))
 	b = binary.BigEndian.AppendUint32(b, uint32(len(hj)))
 	b = append(b, hj...)
 	return append(b, e.body...)
 }
 
 func decode(raw []byte) *entry {
-	if len(raw) < 5 || raw[0] != tagEntry {
+	if len(raw) < entryHead || raw[0] != tagEntry {
 		return nil
 	}
-	n := int(binary.BigEndian.Uint32(raw[1:5]))
-	if n < 0 || 5+n > len(raw) {
+	n := int(binary.BigEndian.Uint32(raw[9:entryHead]))
+	if n < 0 || entryHead+n > len(raw) {
 		return nil
 	}
 	var h http.Header
-	if json.Unmarshal(raw[5:5+n], &h) != nil {
+	if json.Unmarshal(raw[entryHead:entryHead+n], &h) != nil {
 		return nil
 	}
-	return &entry{header: h, body: raw[5+n:]}
+	return &entry{header: h, body: raw[entryHead+n:], born: int64(binary.BigEndian.Uint64(raw[1:9]))}
 }
 
 // skipOnReplay lists headers that belong to the current request, not to the
@@ -255,6 +256,7 @@ func write(w http.ResponseWriter, r *http.Request, e *entry, xcache string) {
 		h[k] = append([]string(nil), vs...)
 	}
 	h.Set("X-Cache", xcache)
+	h.Set("Age", strconv.FormatInt(max(0, time.Now().Unix()-e.born), 10))
 	if inm := r.Header.Get("If-None-Match"); inm != "" && etagMatch(inm, h.Get("ETag")) {
 		h.Del("Content-Length")
 		h.Del("Content-Type")
@@ -298,6 +300,7 @@ type capWriter struct {
 	hdr    http.Header
 	vary   []string
 	ttl    time.Duration
+	born   int64
 	body   bytes.Buffer
 }
 
@@ -322,6 +325,7 @@ func (cw *capWriter) WriteHeader(code int) {
 		cw.skip = true
 	} else {
 		cw.ttl, cw.vary = ttl, vary
+		cw.born = time.Now().Add(-upstreamAge(h)).Unix()
 		cw.hdr = cleanHeader(h, cw.pre)
 	}
 	cw.ResponseWriter.WriteHeader(code)
@@ -361,7 +365,7 @@ func (cw *capWriter) entry() *entry {
 			return nil // truncated or inconsistent
 		}
 	}
-	return &entry{header: cw.hdr, body: cw.body.Bytes(), vary: cw.vary, ttl: cw.ttl}
+	return &entry{header: cw.hdr, body: cw.body.Bytes(), vary: cw.vary, ttl: cw.ttl, born: cw.born}
 }
 
 func lengthOK(cl string, max int64) bool {
@@ -387,7 +391,7 @@ func cleanHeader(cur, pre http.Header) http.Header {
 }
 
 // cacheable applies the SPEC section 6 response rules. It returns the TTL
-// (the lower of the route TTL and the upstream max-age) and the Vary names.
+// (the lower of the route TTL and what the upstream allows) and the Vary names.
 func cacheable(h http.Header, routeTTL time.Duration) (time.Duration, []string, bool) {
 	if len(h.Values("Set-Cookie")) > 0 || len(h.Values("Set-Cookie2")) > 0 || len(h.Values("Trailer")) > 0 {
 		return 0, nil, false
@@ -440,14 +444,27 @@ func cacheable(h http.Header, routeTTL time.Duration) (time.Duration, []string, 
 		maxAge = sMax
 	}
 	if maxAge >= 0 {
-		if age, err := strconv.ParseInt(h.Get("Age"), 10, 64); err == nil && age > 0 {
-			maxAge -= time.Duration(age) * time.Second
+		ttl = min(ttl, maxAge-upstreamAge(h))
+	} else if exp := h.Get("Expires"); exp != "" { // only counts without a max-age
+		t, err := http.ParseTime(exp)
+		if err != nil {
+			return 0, nil, false // "0" and other junk mean already expired
 		}
-		if maxAge < ttl {
-			ttl = maxAge
+		now := time.Now()
+		if d, err := http.ParseTime(h.Get("Date")); err == nil {
+			now = d // compare against the upstream's own clock
 		}
+		ttl = min(ttl, t.Sub(now)-upstreamAge(h))
 	}
 	return ttl, vary, ttl > 0
+}
+
+// upstreamAge is how long the response already sat in caches before us.
+func upstreamAge(h http.Header) time.Duration {
+	if n, err := strconv.ParseInt(h.Get("Age"), 10, 32); err == nil && n > 0 {
+		return time.Duration(n) * time.Second
+	}
+	return 0
 }
 
 func dedupe(s []string) []string {

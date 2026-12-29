@@ -8,7 +8,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"net"
 	"net/http"
 	"net/netip"
 	"strings"
@@ -18,6 +17,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"gatewayx/internal/clientip"
 	"gatewayx/internal/logstream"
 	"gatewayx/internal/middleware"
 )
@@ -29,8 +29,12 @@ var LatencyBoundsMs = [...]int{5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000}
 const NumBuckets = len(LatencyBoundsMs) + 1
 
 const (
-	Retention     = 30 * 24 * time.Hour
+	Retention      = 30 * 24 * time.Hour // request logs
+	StatsRetention = 90 * 24 * time.Hour // per-minute counters
+	// DeleteBatch bounds one retention DELETE, so it never holds a long lock.
+	DeleteBatch   = 5000
 	maxPathLen    = 2048
+	maxMethodLen  = 32
 	insertTimeout = 5 * time.Second
 )
 
@@ -60,7 +64,9 @@ type Store interface {
 	InsertLogs(ctx context.Context, e []Entry) error
 	UpsertStats(ctx context.Context, s StatRow) error
 	TouchKeys(ctx context.Context, ids []string, at []time.Time) error
+	// Both delete at most DeleteBatch rows and return how many went.
 	DeleteLogsBefore(ctx context.Context, t time.Time) (int64, error)
+	DeleteStatsBefore(ctx context.Context, t time.Time) (int64, error)
 }
 
 type Options struct {
@@ -140,7 +146,9 @@ func (r *Recorder) Close() {
 }
 
 // Record never blocks: if the channel is full the row is dropped and counted.
+// Live-log subscribers get it straight away, even while the writer is busy.
 func (r *Recorder) Record(e Entry) {
+	r.publish(e)
 	select {
 	case r.ch <- e:
 	default:
@@ -193,7 +201,7 @@ func (r *Recorder) publish(e Entry) {
 	}
 	r.o.Hub.Publish(e.UserID, logstream.Event{
 		Time: e.At, Method: e.Method, Path: e.Path, Status: e.Status, LatencyMs: e.LatencyMs,
-		CacheHit: e.CacheHit, ClientIP: ip, PathPrefix: e.PathPrefix, RequestID: e.RequestID,
+		CacheHit: e.CacheHit, ClientIP: ip, RouteID: e.RouteID, PathPrefix: e.PathPrefix, RequestID: e.RequestID,
 	})
 }
 
@@ -206,21 +214,17 @@ func (r *Recorder) writer() {
 		if len(batch) == 0 {
 			return
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), insertTimeout)
-		err := r.st.InsertLogs(ctx, batch)
-		cancel()
-		if err != nil {
-			r.dropped.Add(int64(len(batch)))
-			r.log.Warn("request log insert failed; rows dropped", "rows", len(batch))
-		} else {
-			r.written.Add(int64(len(batch)))
+		lost := r.insert(batch)
+		r.written.Add(int64(len(batch) - lost))
+		if lost > 0 {
+			r.dropped.Add(int64(lost))
+			r.log.Warn("request log insert failed; rows dropped", "rows", lost)
 		}
 		batch = batch[:0]
 	}
 	for {
 		select {
 		case e := <-r.ch:
-			r.publish(e)
 			batch = append(batch, e)
 			if len(batch) >= r.o.BatchSize {
 				flush()
@@ -231,7 +235,6 @@ func (r *Recorder) writer() {
 			for {
 				select {
 				case e := <-r.ch:
-					r.publish(e)
 					batch = append(batch, e)
 					if len(batch) >= r.o.BatchSize {
 						flush()
@@ -243,6 +246,29 @@ func (r *Recorder) writer() {
 			}
 		}
 	}
+}
+
+// insert writes the rows and returns how many were lost. One bad row fails a
+// whole insert, and a batch mixes tenants, so on a data error it splits the batch
+// until only the bad rows are left. Rows whose route was deleted while they were
+// queued are kept without the reference, as ON DELETE SET NULL would have done.
+func (r *Recorder) insert(rows []Entry) (lost int) {
+	ctx, cancel := context.WithTimeout(context.Background(), insertTimeout)
+	err := r.st.InsertLogs(ctx, rows)
+	cancel()
+	switch {
+	case err == nil:
+		return 0
+	case !isRowError(err):
+		return len(rows) // the database is unreachable: splitting won't help
+	case len(rows) > 1:
+		mid := len(rows) / 2
+		return r.insert(rows[:mid]) + r.insert(rows[mid:])
+	case isFKViolation(err) && (rows[0].RouteID != "" || rows[0].APIKeyID != ""):
+		rows[0].RouteID, rows[0].APIKeyID = "", ""
+		return r.insert(rows)
+	}
+	return 1
 }
 
 func (r *Recorder) flusher() {
@@ -274,6 +300,7 @@ func (r *Recorder) Flush(ctx context.Context) {
 
 	ctx, cancel := context.WithTimeout(ctx, insertTimeout)
 	defer cancel()
+	failed := 0
 	for k, s := range stats {
 		err := r.st.UpsertStats(ctx, StatRow{
 			RouteID: k.route, Minute: time.Unix(k.minute, 0).UTC(), Status: k.status,
@@ -281,8 +308,11 @@ func (r *Recorder) Flush(ctx context.Context) {
 		})
 		if err != nil && !isFKViolation(err) { // a deleted route's counters are simply discarded
 			r.remerge(k, s)
-			r.log.Warn("route stats flush failed; will retry")
+			failed++
 		}
+	}
+	if failed > 0 {
+		r.log.Warn("route stats flush failed; will retry", "rows", failed)
 	}
 	if len(touched) > 0 {
 		ids, at := make([]string, 0, len(touched)), make([]time.Time, 0, len(touched))
@@ -322,16 +352,19 @@ func isFKViolation(err error) bool {
 	return errors.As(err, &pe) && pe.Code == "23503"
 }
 
-// retention deletes request logs older than 30 days, once at start and daily.
+// isRowError reports whether err is about the rows themselves (PostgreSQL
+// classes 22, bad data, and 23, constraint violations).
+func isRowError(err error) bool {
+	var pe *pgconn.PgError
+	return errors.As(err, &pe) && (strings.HasPrefix(pe.Code, "22") || strings.HasPrefix(pe.Code, "23"))
+}
+
+// retention deletes request logs older than Retention and counters older than
+// StatsRetention, in small batches, once at start and daily.
 func (r *Recorder) retention() {
 	run := func() {
-		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-		defer cancel()
-		if n, err := r.st.DeleteLogsBefore(ctx, time.Now().Add(-Retention)); err != nil {
-			r.log.Warn("log retention job failed")
-		} else if n > 0 {
-			r.log.Info("log retention job", "deleted", n)
-		}
+		r.purge("request_logs", Retention, r.st.DeleteLogsBefore)
+		r.purge("route_stats_minute", StatsRetention, r.st.DeleteStatsBefore)
 	}
 	run()
 	t := time.NewTicker(24 * time.Hour)
@@ -343,6 +376,32 @@ func (r *Recorder) retention() {
 		case <-r.stop:
 			return
 		}
+	}
+}
+
+// purge deletes one batch after another until nothing old is left.
+func (r *Recorder) purge(table string, keep time.Duration, del func(context.Context, time.Time) (int64, error)) {
+	before, total := time.Now().Add(-keep), int64(0)
+	for {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		n, err := del(ctx, before)
+		cancel()
+		total += n
+		if err != nil {
+			r.log.Warn("retention job failed", "table", table, "deleted", total)
+			return
+		}
+		if n < DeleteBatch {
+			break
+		}
+		select {
+		case <-r.stop:
+			return
+		case <-time.After(50 * time.Millisecond): // let normal writes through
+		}
+	}
+	if total > 0 {
+		r.log.Info("retention job", "table", table, "deleted", total)
 	}
 }
 
@@ -371,7 +430,8 @@ type statusWriter struct {
 }
 
 func (w *statusWriter) WriteHeader(c int) {
-	if w.status == 0 {
+	// 1xx (such as 103 Early Hints) is not the answer yet; 101 is.
+	if w.status == 0 && (c >= 200 || c == http.StatusSwitchingProtocols) {
 		w.status = c
 	}
 	w.ResponseWriter.WriteHeader(c)
@@ -411,7 +471,7 @@ func (r *Recorder) Middleware(next http.Handler) http.Handler {
 			path := sanitizePath(req.URL.Path)
 			e := Entry{
 				UserID: m.UserID, RouteID: m.RouteID, APIKeyID: m.APIKeyID, PathPrefix: m.PathPrefix,
-				RequestID: middleware.GetRequestID(req.Context()), Method: req.Method, Path: path,
+				RequestID: middleware.GetRequestID(req.Context()), Method: clip(req.Method, maxMethodLen), Path: path,
 				Status: status, LatencyMs: ms, CacheHit: m.CacheHit, ClientIP: pickIP(m, req), At: start,
 			}
 			r.Record(e)
@@ -429,9 +489,11 @@ func (r *Recorder) Middleware(next http.Handler) http.Handler {
 // sanitizePath makes a request path safe for a PostgreSQL TEXT column: no NUL
 // bytes, valid UTF-8, cut at maxPathLen on a rune boundary. Without this one
 // request for /%00 makes the whole batch insert fail (review finding H-2).
-func sanitizePath(p string) string {
-	if len(p) > maxPathLen {
-		p = p[:maxPathLen]
+func sanitizePath(p string) string { return clip(p, maxPathLen) }
+
+func clip(p string, n int) string {
+	if len(p) > n {
+		p = p[:n]
 	}
 	p = strings.ToValidUTF8(p, "\uFFFD")
 	return strings.ReplaceAll(p, "\x00", "")
@@ -441,17 +503,5 @@ func pickIP(m *Meta, r *http.Request) netip.Addr {
 	if m.ClientIP.IsValid() {
 		return m.ClientIP
 	}
-	return clientIP(r)
-}
-
-func clientIP(r *http.Request) netip.Addr {
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		host = r.RemoteAddr
-	}
-	a, err := netip.ParseAddr(host)
-	if err != nil {
-		return netip.Addr{}
-	}
-	return a.Unmap()
+	return clientip.Peer(r.RemoteAddr)
 }

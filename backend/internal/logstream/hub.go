@@ -8,7 +8,7 @@ import (
 )
 
 const (
-	SubBuffer  = 16
+	SubBuffer  = 64
 	MaxPerUser = 5
 )
 
@@ -21,6 +21,7 @@ type Event struct {
 	LatencyMs  int       `json:"latency_ms"`
 	CacheHit   bool      `json:"cache_hit"`
 	ClientIP   string    `json:"client_ip"`
+	RouteID    string    `json:"route_id"`
 	PathPrefix string    `json:"path_prefix"`
 	RequestID  string    `json:"request_id"`
 }

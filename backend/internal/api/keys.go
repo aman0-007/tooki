@@ -19,8 +19,9 @@ import (
 )
 
 const (
-	keyPrefixLen = 12 // "gwx_live_" + 3 random chars, shown in the dashboard
+	keyPrefixLen = 12 // the prefix + 3 random chars, shown in the dashboard
 	maxKeyName   = 100
+	maxKeys      = 100 // active keys per route
 )
 
 type keyResp struct {
@@ -56,13 +57,13 @@ type keyIn struct {
 	RateLimitRPM *int32 `json:"rate_limit_rpm"`
 }
 
-// newRawKey returns gwx_live_<256 random bits, base64url>.
+// newRawKey returns ltc_live_<256 random bits, base64url>.
 func newRawKey() (string, error) {
 	b := make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {
 		return "", err
 	}
-	return "gwx_live_" + base64.RawURLEncoding.EncodeToString(b), nil
+	return keycache.Prefix + base64.RawURLEncoding.EncodeToString(b), nil
 }
 
 func (s *Server) createKey(w http.ResponseWriter, r *http.Request) {
@@ -86,6 +87,13 @@ func (s *Server) createKey(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		p.RateLimitRpm = pgtype.Int4{Int32: *in.RateLimitRPM, Valid: true}
+	}
+	if n, err := s.q.CountActiveKeysByRoute(r.Context(), route.ID); err != nil {
+		s.dbError(w, r, err)
+		return
+	} else if n >= maxKeys {
+		httpx.Error(w, http.StatusConflict, "this route already has 100 active keys; revoke one first")
+		return
 	}
 	raw, err := newRawKey()
 	if err != nil {

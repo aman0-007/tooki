@@ -11,6 +11,17 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const countActiveKeysByRoute = `-- name: CountActiveKeysByRoute :one
+SELECT COUNT(*)::bigint FROM api_keys WHERE route_id = $1 AND NOT is_revoked
+`
+
+func (q *Queries) CountActiveKeysByRoute(ctx context.Context, routeID pgtype.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countActiveKeysByRoute, routeID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const createAPIKey = `-- name: CreateAPIKey :one
 INSERT INTO api_keys (user_id, route_id, name, key_prefix, key_hash, rate_limit_rpm)
 VALUES ($1, $2, $3, $4, $5, $6)

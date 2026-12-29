@@ -11,6 +11,17 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const countRoutes = `-- name: CountRoutes :one
+SELECT COUNT(*)::bigint FROM routes WHERE user_id = $1
+`
+
+func (q *Queries) CountRoutes(ctx context.Context, userID pgtype.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, countRoutes, userID)
+	var column_1 int64
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
 const createRoute = `-- name: CreateRoute :one
 INSERT INTO routes (user_id, path_prefix, target_url, upstream_secret_enc,
                     rate_limit_rpm, cache_ttl_sec, max_concurrent, timeout_ms, is_active)
@@ -181,28 +192,32 @@ func (q *Queries) ListRoutesByUser(ctx context.Context, userID pgtype.UUID) ([]R
 
 const updateRoute = `-- name: UpdateRoute :one
 UPDATE routes
-SET path_prefix = $3, target_url = $4, rate_limit_rpm = $5, cache_ttl_sec = $6,
-    max_concurrent = $7, timeout_ms = $8, is_active = $9
-WHERE id = $1 AND user_id = $2
+SET path_prefix    = COALESCE($1, path_prefix),
+    target_url     = COALESCE($2, target_url),
+    rate_limit_rpm = COALESCE($3, rate_limit_rpm),
+    cache_ttl_sec  = COALESCE($4, cache_ttl_sec),
+    max_concurrent = COALESCE($5, max_concurrent),
+    timeout_ms     = COALESCE($6, timeout_ms),
+    is_active      = COALESCE($7, is_active)
+WHERE id = $8 AND user_id = $9
 RETURNING id, user_id, path_prefix, target_url, upstream_secret_enc, rate_limit_rpm, cache_ttl_sec, max_concurrent, timeout_ms, is_active, created_at
 `
 
 type UpdateRouteParams struct {
+	PathPrefix    pgtype.Text `json:"path_prefix"`
+	TargetUrl     pgtype.Text `json:"target_url"`
+	RateLimitRpm  pgtype.Int4 `json:"rate_limit_rpm"`
+	CacheTtlSec   pgtype.Int4 `json:"cache_ttl_sec"`
+	MaxConcurrent pgtype.Int4 `json:"max_concurrent"`
+	TimeoutMs     pgtype.Int4 `json:"timeout_ms"`
+	IsActive      pgtype.Bool `json:"is_active"`
 	ID            pgtype.UUID `json:"id"`
 	UserID        pgtype.UUID `json:"user_id"`
-	PathPrefix    string      `json:"path_prefix"`
-	TargetUrl     string      `json:"target_url"`
-	RateLimitRpm  int32       `json:"rate_limit_rpm"`
-	CacheTtlSec   int32       `json:"cache_ttl_sec"`
-	MaxConcurrent int32       `json:"max_concurrent"`
-	TimeoutMs     int32       `json:"timeout_ms"`
-	IsActive      bool        `json:"is_active"`
 }
 
+// NULL keeps the stored value, so two people editing different fields don't undo each other.
 func (q *Queries) UpdateRoute(ctx context.Context, arg UpdateRouteParams) (Route, error) {
 	row := q.db.QueryRow(ctx, updateRoute,
-		arg.ID,
-		arg.UserID,
 		arg.PathPrefix,
 		arg.TargetUrl,
 		arg.RateLimitRpm,
@@ -210,6 +225,8 @@ func (q *Queries) UpdateRoute(ctx context.Context, arg UpdateRouteParams) (Route
 		arg.MaxConcurrent,
 		arg.TimeoutMs,
 		arg.IsActive,
+		arg.ID,
+		arg.UserID,
 	)
 	var i Route
 	err := row.Scan(

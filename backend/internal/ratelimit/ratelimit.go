@@ -5,11 +5,12 @@ package ratelimit
 import (
 	"context"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
+
+	"gatewayx/internal/backoff"
 )
 
 const Window = time.Minute
@@ -41,6 +42,7 @@ type Result struct {
 	Remaining  int
 	RetryAfter time.Duration
 	Fallback   bool // decided by the in-memory limiter
+	Canceled   bool // the caller went away before a decision; not a limit hit
 }
 
 type Limiter struct {
@@ -48,21 +50,17 @@ type Limiter struct {
 	script  *redis.Script
 	timeout time.Duration
 	mem     *memLimiter
-	// skipUntil (unix nanos): after a Redis failure go straight to the fallback briefly,
-	// so an outage doesn't add the Redis timeout to every request.
-	skipUntil atomic.Int64
+	gate    backoff.Gate // after a Redis failure, go straight to the fallback for a moment
 }
 
 func New(rdb *redis.Client, redisTimeout time.Duration) *Limiter {
 	return &Limiter{rdb: rdb, script: redis.NewScript(script), timeout: redisTimeout, mem: newMem()}
 }
 
-const redisBackoff = 500 * time.Millisecond
-
 // Allow records one request for (routeID, keyHash) against limit per minute.
 func (l *Limiter) Allow(ctx context.Context, routeID, keyHash string, limit int) Result {
 	rk := "ratelimit:" + routeID + ":" + keyHash
-	if time.Now().UnixNano() >= l.skipUntil.Load() {
+	if !l.gate.Down() {
 		rctx, cancel := context.WithTimeout(ctx, l.timeout)
 		v, err := l.script.Run(rctx, l.rdb, []string{rk}, limit, Window.Milliseconds(), uuid.NewString()).Int64Slice()
 		cancel()
@@ -71,9 +69,9 @@ func (l *Limiter) Allow(ctx context.Context, routeID, keyHash string, limit int)
 		}
 		if ctx.Err() != nil {
 			// The caller went away; that says nothing about Redis. Don't switch everyone to the fallback.
-			return Result{Allowed: false, Limit: limit}
+			return Result{Allowed: false, Limit: limit, Canceled: true}
 		}
-		l.skipUntil.Store(time.Now().Add(redisBackoff).UnixNano())
+		l.gate.Trip()
 	}
 	r := l.mem.allow(rk, limit, time.Now())
 	r.Fallback = true

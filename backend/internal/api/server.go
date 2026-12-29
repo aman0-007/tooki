@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"strings"
 	"time"
@@ -24,9 +25,10 @@ import (
 	"gatewayx/internal/secrets"
 )
 
-// BreakerStates reports a route's circuit breaker state.
+// BreakerStates reports a route's circuit breaker state and forgets deleted routes.
 type BreakerStates interface {
 	State(routeID string) string
+	Forget(routeID string)
 }
 
 type Deps struct {
@@ -46,7 +48,9 @@ type Deps struct {
 	LookupIP func(ctx context.Context, host string) ([]net.IP, error)
 	// AllowCIDRs mirrors UPSTREAM_ALLOW_CIDRS for create-time target validation.
 	AllowCIDRs []string
-	Hub        *logstream.Hub // live log fan-out; nil disables /api/logs/stream
+	// TrustedProxies may set X-Forwarded-For, so sign-in limits count real clients.
+	TrustedProxies []netip.Prefix
+	Hub            *logstream.Hub // live log fan-out; nil disables /api/logs/stream
 }
 
 type Server struct {
@@ -69,6 +73,10 @@ func New(d Deps) http.Handler {
 
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID, middleware.Recover(d.Log), securityHeaders)
+	r.NotFound(func(w http.ResponseWriter, _ *http.Request) { httpx.Error(w, http.StatusNotFound, "not found") })
+	r.MethodNotAllowed(func(w http.ResponseWriter, _ *http.Request) {
+		httpx.Error(w, http.StatusMethodNotAllowed, "method not allowed")
+	})
 	r.Get("/healthz", s.healthz)
 	r.Get("/docs", s.docsPage)
 	r.Get("/docs/openapi.yaml", s.openapiSpec)

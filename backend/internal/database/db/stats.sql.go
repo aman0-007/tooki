@@ -36,17 +36,20 @@ func (q *Queries) CountActiveRoutes(ctx context.Context, userID pgtype.UUID) (in
 const recentLogs = `-- name: RecentLogs :many
 SELECT l.created_at, l.method, l.path, l.status_code, l.latency_ms, l.cache_hit,
        COALESCE(host(l.client_ip), '')::text AS client_ip,
-       COALESCE(r.path_prefix, '')::text AS path_prefix, l.request_id
+       COALESCE(r.path_prefix, '')::text AS path_prefix, l.request_id,
+       l.route_id
 FROM request_logs l
 LEFT JOIN routes r ON r.id = l.route_id
 WHERE l.user_id = $1
+  AND ($2::uuid IS NULL OR l.route_id = $2)
 ORDER BY l.created_at DESC, l.id DESC
-LIMIT $2
+LIMIT $3
 `
 
 type RecentLogsParams struct {
-	UserID pgtype.UUID `json:"user_id"`
-	Limit  int32       `json:"limit"`
+	UserID  pgtype.UUID `json:"user_id"`
+	RouteID pgtype.UUID `json:"route_id"`
+	MaxRows int32       `json:"max_rows"`
 }
 
 type RecentLogsRow struct {
@@ -59,10 +62,11 @@ type RecentLogsRow struct {
 	ClientIp   string             `json:"client_ip"`
 	PathPrefix string             `json:"path_prefix"`
 	RequestID  string             `json:"request_id"`
+	RouteID    pgtype.UUID        `json:"route_id"`
 }
 
 func (q *Queries) RecentLogs(ctx context.Context, arg RecentLogsParams) ([]RecentLogsRow, error) {
-	rows, err := q.db.Query(ctx, recentLogs, arg.UserID, arg.Limit)
+	rows, err := q.db.Query(ctx, recentLogs, arg.UserID, arg.RouteID, arg.MaxRows)
 	if err != nil {
 		return nil, err
 	}
@@ -80,6 +84,7 @@ func (q *Queries) RecentLogs(ctx context.Context, arg RecentLogsParams) ([]Recen
 			&i.ClientIp,
 			&i.PathPrefix,
 			&i.RequestID,
+			&i.RouteID,
 		); err != nil {
 			return nil, err
 		}
@@ -177,7 +182,9 @@ SELECT date_bin($1::interval, s.bucket_start, TIMESTAMPTZ '2000-01-01 00:00:00+0
        COALESCE(SUM(s.requests) FILTER (WHERE s.status_code BETWEEN 200 AND 299), 0)::bigint AS ok_2xx,
        COALESCE(SUM(s.requests) FILTER (WHERE s.status_code IN (401, 403)), 0)::bigint AS auth_4xx,
        COALESCE(SUM(s.requests) FILTER (WHERE s.status_code = 429), 0)::bigint AS limited_429,
-       COALESCE(SUM(s.requests) FILTER (WHERE s.status_code >= 500), 0)::bigint AS err_5xx
+       COALESCE(SUM(s.requests) FILTER (WHERE s.status_code >= 500), 0)::bigint AS err_5xx,
+       COALESCE(SUM(s.requests) FILTER (WHERE s.status_code < 500 AND s.status_code NOT BETWEEN 200 AND 299
+                                          AND s.status_code NOT IN (401, 403, 429)), 0)::bigint AS other
 FROM route_stats_minute s
 JOIN routes r ON r.id = s.route_id
 WHERE r.user_id = $2 AND s.bucket_start >= $3
@@ -199,6 +206,7 @@ type StatsTrafficRow struct {
 	Auth4xx    int64              `json:"auth_4xx"`
 	Limited429 int64              `json:"limited_429"`
 	Err5xx     int64              `json:"err_5xx"`
+	Other      int64              `json:"other"`
 }
 
 func (q *Queries) StatsTraffic(ctx context.Context, arg StatsTrafficParams) ([]StatsTrafficRow, error) {
@@ -221,6 +229,7 @@ func (q *Queries) StatsTraffic(ctx context.Context, arg StatsTrafficParams) ([]S
 			&i.Auth4xx,
 			&i.Limited429,
 			&i.Err5xx,
+			&i.Other,
 		); err != nil {
 			return nil, err
 		}

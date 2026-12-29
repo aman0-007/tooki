@@ -16,4 +16,13 @@ ON CONFLICT (route_id, bucket_start, status_code) DO UPDATE SET
   );
 
 -- name: DeleteOldRequestLogs :execrows
-DELETE FROM request_logs WHERE created_at < $1;
+DELETE FROM request_logs WHERE id IN (
+  SELECT l.id FROM request_logs l WHERE l.created_at < sqlc.arg(before) ORDER BY l.created_at LIMIT sqlc.arg(batch)
+);
+
+-- name: DeleteOldRouteStats :execrows
+DELETE FROM route_stats_minute s USING (
+  SELECT o.route_id, o.bucket_start, o.status_code FROM route_stats_minute o
+  WHERE o.bucket_start < sqlc.arg(before) ORDER BY o.bucket_start LIMIT sqlc.arg(batch)
+) d
+WHERE s.route_id = d.route_id AND s.bucket_start = d.bucket_start AND s.status_code = d.status_code;

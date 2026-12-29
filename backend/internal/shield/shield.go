@@ -11,11 +11,11 @@ import (
 	"net/http"
 	"net/netip"
 	"strconv"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"gatewayx/internal/clientip"
 	"gatewayx/internal/httpx"
 	"gatewayx/internal/logger"
 )
@@ -40,6 +40,12 @@ type window struct {
 	n     int
 }
 
+// keyBlock is a rate-limited key's local block.
+type keyBlock struct {
+	until time.Time
+	limit int // the limit that was hit, for X-RateLimit-Limit
+}
+
 // Shield is safe for concurrent use.
 type Shield struct {
 	cfg Config
@@ -50,7 +56,7 @@ type Shield struct {
 	banned map[netip.Addr]time.Time // ip -> ban expiry (the L1 blocklist)
 	burst  map[netip.Addr]*window
 	fails  map[netip.Addr]*window
-	keys   map[string]time.Time // routeID+keyHash -> blocked until
+	keys   map[string]keyBlock // scope+keyHash -> block
 
 	connMu sync.Mutex
 	conns  map[netip.Addr]int // open connections per peer IP
@@ -63,7 +69,7 @@ func New(cfg Config, log *slog.Logger) *Shield {
 	return &Shield{
 		cfg: cfg, log: log, now: time.Now,
 		banned: map[netip.Addr]time.Time{}, burst: map[netip.Addr]*window{},
-		fails: map[netip.Addr]*window{}, keys: map[string]time.Time{}, conns: map[netip.Addr]int{},
+		fails: map[netip.Addr]*window{}, keys: map[string]keyBlock{}, conns: map[netip.Addr]int{},
 	}
 }
 
@@ -126,69 +132,18 @@ func (s *Shield) cleanupLocked(now time.Time) {
 			delete(s.fails, ip)
 		}
 	}
-	for k, until := range s.keys {
-		if !now.Before(until) {
+	for k, b := range s.keys {
+		if !now.Before(b.until) {
 			delete(s.keys, k)
 		}
 	}
 }
 
-func inAny(ps []netip.Prefix, ip netip.Addr) bool {
-	for _, p := range ps {
-		if p.Contains(ip) {
-			return true
-		}
-	}
-	return false
-}
+func (s *Shield) allowlisted(ip netip.Addr) bool { return clientip.InAny(s.cfg.Allowlist, ip) }
 
-// limitKey is the table key for an IP: IPv6 clients are tracked per /64, since
-// one subscriber normally owns a whole /64 and could otherwise rotate addresses.
-func limitKey(ip netip.Addr) netip.Addr {
-	if ip.Is6() && !ip.Is4In6() {
-		return netip.PrefixFrom(ip, 64).Masked().Addr()
-	}
-	return ip
-}
-
-func (s *Shield) allowlisted(ip netip.Addr) bool { return inAny(s.cfg.Allowlist, ip) }
-
-// ClientIP returns the connection IP, or the client address from
-// X-Forwarded-For when the connection comes from a trusted proxy. The header
-// is read right to left, skipping trusted proxies; spoofed left-hand entries
-// are never reached.
+// ClientIP is the address limits apply to (see package clientip).
 func (s *Shield) ClientIP(r *http.Request) netip.Addr {
-	peer := remoteIP(r.RemoteAddr)
-	if !peer.IsValid() || !inAny(s.cfg.TrustedProxies, peer) {
-		return peer
-	}
-	var hops []string
-	for _, v := range r.Header.Values("X-Forwarded-For") {
-		hops = append(hops, strings.Split(v, ",")...)
-	}
-	for i := len(hops) - 1; i >= 0; i-- {
-		ip, err := netip.ParseAddr(strings.TrimSpace(hops[i]))
-		if err != nil {
-			return peer // malformed chain: don't guess
-		}
-		ip = ip.Unmap()
-		if !inAny(s.cfg.TrustedProxies, ip) {
-			return ip
-		}
-	}
-	return peer
-}
-
-func remoteIP(addr string) netip.Addr {
-	host, _, err := net.SplitHostPort(addr)
-	if err != nil {
-		host = addr
-	}
-	ip, err := netip.ParseAddr(host)
-	if err != nil {
-		return netip.Addr{}
-	}
-	return ip.Unmap()
+	return clientip.Resolve(r, s.cfg.TrustedProxies)
 }
 
 type ctxKey struct{}
@@ -219,7 +174,7 @@ func (s *Shield) Middleware(next http.Handler) http.Handler {
 
 // check records one request and reports whether the IP is banned.
 func (s *Shield) check(ip netip.Addr) (time.Duration, bool) {
-	ip = limitKey(ip)
+	ip = clientip.LimitKey(ip)
 	now := s.now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -259,6 +214,9 @@ func (s *Shield) check(ip netip.Addr) (time.Duration, bool) {
 
 func (s *Shield) banLocked(ip netip.Addr, now time.Time) {
 	if len(s.banned) >= maxTracked {
+		s.cleanupLocked(now)
+	}
+	if len(s.banned) >= maxTracked {
 		s.cUntracked.Add(1)
 		return
 	}
@@ -271,7 +229,7 @@ func (s *Shield) AuthFailed(ip netip.Addr) {
 	if s == nil || s.cfg.AuthFailLimit <= 0 || !ip.IsValid() || s.allowlisted(ip) {
 		return
 	}
-	ip = limitKey(ip)
+	ip = clientip.LimitKey(ip)
 	now := s.now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -297,39 +255,44 @@ func (s *Shield) AuthFailed(ip netip.Addr) {
 	}
 }
 
-// BlockKey blocks an API key on a route locally until its Retry-After passes.
-func (s *Shield) BlockKey(routeID, keyHash string, wait time.Duration) {
+// BlockKey blocks an API key locally until its Retry-After passes. scope names
+// the route and its current limit, so changing the limit lifts the block.
+func (s *Shield) BlockKey(scope, keyHash string, limit int, wait time.Duration) {
 	if s == nil || wait <= 0 {
 		return
 	}
+	now := s.now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if len(s.keys) >= maxTracked {
+		s.cleanupLocked(now)
+	}
 	if len(s.keys) >= maxTracked {
 		s.cUntracked.Add(1)
 		return
 	}
-	s.keys[routeID+"|"+keyHash] = s.now().Add(wait)
+	s.keys[scope+"|"+keyHash] = keyBlock{until: now.Add(wait), limit: limit}
 }
 
-// KeyBlocked reports the remaining local block for an API key on a route.
-func (s *Shield) KeyBlocked(routeID, keyHash string) (time.Duration, bool) {
+// KeyBlocked reports the remaining local block for an API key and the limit it hit.
+func (s *Shield) KeyBlocked(scope, keyHash string) (wait time.Duration, limit int, blocked bool) {
 	if s == nil {
-		return 0, false
+		return 0, 0, false
 	}
-	k := routeID + "|" + keyHash
+	k := scope + "|" + keyHash
 	now := s.now()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	until, ok := s.keys[k]
+	b, ok := s.keys[k]
 	if !ok {
-		return 0, false
+		return 0, 0, false
 	}
-	if !now.Before(until) {
+	if !now.Before(b.until) {
 		delete(s.keys, k)
-		return 0, false
+		return 0, 0, false
 	}
 	s.cKeyBlocked.Add(1)
-	return until.Sub(now), true
+	return b.until.Sub(now), b.limit, true
 }
 
 func retrySecs(d time.Duration) string {
@@ -363,11 +326,11 @@ func (l *limitListener) Accept() (net.Conn, error) {
 		if err != nil {
 			return nil, err
 		}
-		ip := remoteIP(c.RemoteAddr().String())
-		if !ip.IsValid() || inAny(l.s.cfg.TrustedProxies, ip) || l.s.allowlisted(ip) {
+		ip := clientip.Peer(c.RemoteAddr().String())
+		if !ip.IsValid() || clientip.InAny(l.s.cfg.TrustedProxies, ip) || l.s.allowlisted(ip) {
 			return c, nil
 		}
-		ip = limitKey(ip)
+		ip = clientip.LimitKey(ip)
 		l.s.connMu.Lock()
 		if l.s.conns[ip] >= l.s.cfg.MaxConnsPerIP {
 			l.s.connMu.Unlock()

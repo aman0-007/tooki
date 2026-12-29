@@ -1,6 +1,7 @@
 package api
 
 import (
+	"errors"
 	"net/http"
 	"strconv"
 	"time"
@@ -8,8 +9,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
-
-	"errors"
 
 	"gatewayx/internal/database/db"
 	"gatewayx/internal/httpx"
@@ -37,7 +36,8 @@ func parseRange(w http.ResponseWriter, r *http.Request) (statsRange, bool) {
 		httpx.Error(w, http.StatusBadRequest, "range must be 1h, 24h or 7d")
 		return sr, false
 	}
-	sr.since = time.Now().Add(-sr.span).Truncate(time.Minute)
+	// Start on a bucket edge, so the first bucket of a chart isn't a partial one.
+	sr.since = time.Now().Add(-sr.span).Truncate(sr.step).UTC()
 	return sr, true
 }
 
@@ -88,6 +88,32 @@ type trafficPoint struct {
 	Auth4xx    int64     `json:"auth_401_403"`
 	Limited429 int64     `json:"limited_429"`
 	Err5xx     int64     `json:"err_5xx"`
+	Other      int64     `json:"other"`
+}
+
+// routeFilter reads the optional route_id parameter. It answers 404 itself for
+// a route that is missing or belongs to someone else.
+func (s *Server) routeFilter(w http.ResponseWriter, r *http.Request) (pgtype.UUID, bool) {
+	v := r.URL.Query().Get("route_id")
+	if v == "" {
+		return pgtype.UUID{}, true
+	}
+	id, err := uuid.Parse(v)
+	if err != nil {
+		httpx.Error(w, http.StatusNotFound, "route not found")
+		return pgtype.UUID{}, false
+	}
+	rid := pgtype.UUID{Bytes: id, Valid: true}
+	_, err = s.q.GetRouteByUser(r.Context(), db.GetRouteByUserParams{ID: rid, UserID: userUUID(sessionFrom(r))})
+	if errors.Is(err, pgx.ErrNoRows) {
+		httpx.Error(w, http.StatusNotFound, "route not found")
+		return pgtype.UUID{}, false
+	}
+	if err != nil {
+		unavailable(w)
+		return pgtype.UUID{}, false
+	}
+	return rid, true
 }
 
 func (s *Server) statsTraffic(w http.ResponseWriter, r *http.Request) {
@@ -96,21 +122,9 @@ func (s *Server) statsTraffic(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	uid := userUUID(sessionFrom(r))
-	var rid pgtype.UUID
-	if v := r.URL.Query().Get("route_id"); v != "" {
-		id, err := uuid.Parse(v)
-		if err != nil {
-			httpx.Error(w, http.StatusNotFound, "route not found")
-			return
-		}
-		rid = pgtype.UUID{Bytes: id, Valid: true}
-		if _, err := s.q.GetRouteByUser(r.Context(), db.GetRouteByUserParams{ID: rid, UserID: uid}); errors.Is(err, pgx.ErrNoRows) {
-			httpx.Error(w, http.StatusNotFound, "route not found")
-			return
-		} else if err != nil {
-			unavailable(w)
-			return
-		}
+	rid, ok := s.routeFilter(w, r)
+	if !ok {
+		return
 	}
 	rows, err := s.q.StatsTraffic(r.Context(), db.StatsTrafficParams{
 		Step: pgtype.Interval{Microseconds: sr.step.Microseconds(), Valid: true}, UserID: uid, Since: tstz(sr.since), RouteID: rid,
@@ -121,9 +135,9 @@ func (s *Server) statsTraffic(w http.ResponseWriter, r *http.Request) {
 	}
 	pts := make([]trafficPoint, 0, len(rows))
 	for _, x := range rows {
-		pts = append(pts, trafficPoint{x.Bucket.Time, x.Ok2xx, x.Auth4xx, x.Limited429, x.Err5xx})
+		pts = append(pts, trafficPoint{x.Bucket.Time, x.Ok2xx, x.Auth4xx, x.Limited429, x.Err5xx, x.Other})
 	}
-	httpx.JSON(w, http.StatusOK, map[string]any{"range": sr.name, "step_seconds": int(sr.step.Seconds()), "points": pts})
+	httpx.JSON(w, http.StatusOK, map[string]any{"range": sr.name, "step_seconds": int(sr.step.Seconds()), "since": sr.since, "points": pts})
 }
 
 type latencyRoute struct {
@@ -208,7 +222,11 @@ func (s *Server) recentLogs(w http.ResponseWriter, r *http.Request) {
 		}
 		limit = n
 	}
-	rows, err := s.q.RecentLogs(r.Context(), db.RecentLogsParams{UserID: userUUID(sessionFrom(r)), Limit: int32(limit)})
+	rid, ok := s.routeFilter(w, r)
+	if !ok {
+		return
+	}
+	rows, err := s.q.RecentLogs(r.Context(), db.RecentLogsParams{UserID: userUUID(sessionFrom(r)), RouteID: rid, MaxRows: int32(limit)})
 	if err != nil {
 		unavailable(w)
 		return
@@ -221,12 +239,17 @@ func (s *Server) recentLogs(w http.ResponseWriter, r *http.Request) {
 		LatencyMs  int32     `json:"latency_ms"`
 		CacheHit   bool      `json:"cache_hit"`
 		ClientIP   string    `json:"client_ip"`
+		RouteID    string    `json:"route_id"`
 		PathPrefix string    `json:"path_prefix"`
 		RequestID  string    `json:"request_id"`
 	}
 	out := make([]logRow, 0, len(rows))
 	for _, x := range rows {
-		out = append(out, logRow{x.CreatedAt.Time, x.Method, x.Path, x.StatusCode, x.LatencyMs, x.CacheHit, x.ClientIp, x.PathPrefix, x.RequestID})
+		routeID := ""
+		if x.RouteID.Valid {
+			routeID = uuid.UUID(x.RouteID.Bytes).String()
+		}
+		out = append(out, logRow{x.CreatedAt.Time, x.Method, x.Path, x.StatusCode, x.LatencyMs, x.CacheHit, x.ClientIp, routeID, x.PathPrefix, x.RequestID})
 	}
 	httpx.JSON(w, http.StatusOK, map[string]any{"logs": out})
 }

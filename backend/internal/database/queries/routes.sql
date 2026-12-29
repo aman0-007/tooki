@@ -11,11 +11,20 @@ SELECT * FROM routes WHERE user_id = $1 ORDER BY created_at, id;
 SELECT * FROM routes WHERE id = $1 AND user_id = $2;
 
 -- name: UpdateRoute :one
+-- NULL keeps the stored value, so two people editing different fields don't undo each other.
 UPDATE routes
-SET path_prefix = $3, target_url = $4, rate_limit_rpm = $5, cache_ttl_sec = $6,
-    max_concurrent = $7, timeout_ms = $8, is_active = $9
-WHERE id = $1 AND user_id = $2
+SET path_prefix    = COALESCE(sqlc.narg(path_prefix), path_prefix),
+    target_url     = COALESCE(sqlc.narg(target_url), target_url),
+    rate_limit_rpm = COALESCE(sqlc.narg(rate_limit_rpm), rate_limit_rpm),
+    cache_ttl_sec  = COALESCE(sqlc.narg(cache_ttl_sec), cache_ttl_sec),
+    max_concurrent = COALESCE(sqlc.narg(max_concurrent), max_concurrent),
+    timeout_ms     = COALESCE(sqlc.narg(timeout_ms), timeout_ms),
+    is_active      = COALESCE(sqlc.narg(is_active), is_active)
+WHERE id = sqlc.arg(id) AND user_id = sqlc.arg(user_id)
 RETURNING *;
+
+-- name: CountRoutes :one
+SELECT COUNT(*)::bigint FROM routes WHERE user_id = $1;
 
 -- name: DeleteRoute :execrows
 DELETE FROM routes WHERE id = $1 AND user_id = $2;

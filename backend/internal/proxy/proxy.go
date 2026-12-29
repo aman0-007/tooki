@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"gatewayx/internal/cache"
+	"gatewayx/internal/clientip"
 	"gatewayx/internal/httpx"
 	"gatewayx/internal/logger"
 	"gatewayx/internal/middleware"
@@ -30,11 +31,15 @@ type RouteSource interface {
 }
 
 type Options struct {
-	Routes       RouteSource
-	Keys         KeySource
-	Limiter      Limiter
-	Box          *secrets.Box
-	AllowCIDRs   []netip.Prefix
+	Routes     RouteSource
+	Keys       KeySource
+	Limiter    Limiter
+	Box        *secrets.Box
+	AllowCIDRs []netip.Prefix
+	// TrustedProxies may set X-Forwarded-Proto (they terminate TLS for us).
+	TrustedProxies []netip.Prefix
+	// WriteTimeout is the server's; routes slower than it get a longer deadline.
+	WriteTimeout time.Duration
 	MaxBodyBytes int64
 	Log          *slog.Logger
 	Cache        *cache.Cache         // nil disables the response cache
@@ -45,10 +50,11 @@ type Options struct {
 }
 
 type target struct {
-	url    *url.URL
-	rest   string
-	secret string
-	err    error // set by the error handler; read by the circuit breaker
+	url     *url.URL
+	rest    string // decoded path after the prefix
+	rawRest string // the same, escaped exactly as the client sent it
+	secret  string
+	err     error // set by the error handler; read by the circuit breaker
 }
 
 type ctxKey struct{}
@@ -58,7 +64,17 @@ type Handler struct {
 	rp   *httputil.ReverseProxy
 }
 
-const maxRouteTimeout = 30 * time.Second
+const (
+	maxRouteTimeout = 30 * time.Second
+	// Time left after a route's timeout to write the 504 (or finish the body).
+	writeMargin = 5 * time.Second
+	// statusClientClosed is only ever logged: nobody is left to read it.
+	statusClientClosed = 499
+)
+
+// gatewayHeaders are set by the gateway. The upstream's own values are dropped,
+// otherwise the client would receive each of them twice with different values.
+var gatewayHeaders = []string{"X-Request-Id", "X-Cache", "X-Ratelimit-Limit", "X-Ratelimit-Remaining"}
 
 func New(o Options) *Handler {
 	if o.Guards == nil {
@@ -77,7 +93,7 @@ func New(o Options) *Handler {
 			out.URL.Scheme = t.url.Scheme
 			out.URL.Host = t.url.Host
 			out.URL.Path = joinPath(t.url.Path, t.rest)
-			out.URL.RawPath = ""
+			out.URL.RawPath = joinPath(t.url.EscapedPath(), t.rawRest) // keeps %2F and friends intact
 			out.Host = t.url.Host
 			// Never forward credentials meant for the gateway or a client-chosen gateway secret.
 			out.Header.Del("X-API-Key")
@@ -91,13 +107,49 @@ func New(o Options) *Handler {
 				out.Header.Del(k)
 			}
 			pr.SetXForwarded()
+			if p := pr.In.Header.Get("X-Forwarded-Proto"); (p == "https" || p == "http") && clientip.FromTrusted(pr.In, o.TrustedProxies) {
+				out.Header.Set("X-Forwarded-Proto", p) // TLS ended at the proxy in front of us
+			}
 			if ip, ok := shield.IPFrom(pr.In.Context()); ok && ip.IsValid() {
 				out.Header.Set("X-Forwarded-For", ip.String()) // client IP resolved with TRUSTED_PROXIES
 			}
 		},
+		ModifyResponse: func(res *http.Response) error {
+			for _, k := range gatewayHeaders {
+				res.Header.Del(k)
+			}
+			return nil
+		},
 		ErrorHandler: h.errorHandler,
 	}
 	return h
+}
+
+// rawTail returns the escaped form of the path left after the first n decoded
+// bytes. ok=false when that tail does not start at a literal slash.
+func rawTail(u *url.URL, n int) (string, bool) {
+	raw := u.EscapedPath()
+	i := 0
+	for ; n > 0 && i < len(raw); n-- {
+		if raw[i] == '%' {
+			i += 3
+		} else {
+			i++
+		}
+	}
+	if i >= len(raw) {
+		return "/", true
+	}
+	return raw[i:], raw[i] == '/'
+}
+
+// gone answers for a client that has already disconnected.
+func gone(w http.ResponseWriter, r *http.Request) bool {
+	if !errors.Is(r.Context().Err(), context.Canceled) {
+		return false
+	}
+	w.WriteHeader(statusClientClosed)
+	return true
 }
 
 func joinPath(base, rest string) string {
@@ -124,6 +176,9 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	routes, err := h.opts.Routes.Get(r.Context(), slug)
 	if err != nil {
+		if gone(w, r) {
+			return
+		}
 		h.opts.Log.Error("route lookup failed", "request_id", middleware.GetRequestID(r.Context()))
 		httpx.Error(w, http.StatusServiceUnavailable, "service unavailable")
 		return
@@ -131,6 +186,11 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	route, rest, ok := routecache.Match(routes, "/"+after)
 	if !ok {
 		httpx.Error(w, http.StatusNotFound, "route not found")
+		return
+	}
+	rawRest, ok := rawTail(r.URL, 1+len(slug)+len(route.PathPrefix))
+	if !ok { // an encoded slash cannot end the prefix
+		httpx.Error(w, http.StatusBadRequest, "bad request path")
 		return
 	}
 	if !h.authorize(w, r, route, logger.MetaFrom(r.Context())) {
@@ -146,7 +206,7 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		httpx.Error(w, http.StatusBadGateway, "bad upstream")
 		return
 	}
-	t := &target{url: u, rest: rest}
+	t := &target{url: u, rest: rest, rawRest: rawRest}
 	if len(route.SecretEnc) > 0 {
 		sec, err := h.opts.Box.Open(route.SecretEnc)
 		if err != nil {
@@ -159,6 +219,10 @@ func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	timeout := time.Duration(route.TimeoutMs) * time.Millisecond
 	if timeout <= 0 || timeout > maxRouteTimeout {
 		timeout = maxRouteTimeout
+	}
+	if d := timeout + writeMargin; d > h.opts.WriteTimeout {
+		// Otherwise the server drops the connection before the route's own timeout can answer 504.
+		_ = http.NewResponseController(w).SetWriteDeadline(time.Now().Add(d))
 	}
 	ctx, cancel := context.WithTimeout(context.WithValue(r.Context(), ctxKey{}, t), timeout)
 	defer cancel()
@@ -186,6 +250,7 @@ func (h *Handler) guarded(w http.ResponseWriter, r *http.Request, route routecac
 	defer release()
 	done, ok := g.Allow()
 	if !ok {
+		w.Header().Set("Retry-After", shield.RetrySecs(g.RetryAfter()))
 		httpx.Error(w, http.StatusServiceUnavailable, "upstream circuit open")
 		return
 	}
@@ -267,7 +332,7 @@ func (h *Handler) errorHandler(w http.ResponseWriter, r *http.Request, err error
 	case errors.Is(err, context.DeadlineExceeded) || (errors.As(err, &ne) && ne.Timeout()):
 		httpx.Error(w, http.StatusGatewayTimeout, "upstream timeout")
 	case errors.Is(err, context.Canceled):
-		// client went away; nothing to write
+		w.WriteHeader(statusClientClosed) // client went away; only the log sees this
 	default:
 		if errors.Is(err, ssrf.ErrBlocked) {
 			h.opts.Log.Warn("upstream blocked by SSRF policy", "request_id", middleware.GetRequestID(r.Context()))

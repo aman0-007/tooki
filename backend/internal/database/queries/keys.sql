@@ -6,6 +6,9 @@ RETURNING *;
 -- name: ListAPIKeysByRoute :many
 SELECT * FROM api_keys WHERE route_id = $1 AND user_id = $2 ORDER BY created_at, id;
 
+-- name: CountActiveKeysByRoute :one
+SELECT COUNT(*)::bigint FROM api_keys WHERE route_id = $1 AND NOT is_revoked;
+
 -- name: RevokeAPIKey :one
 UPDATE api_keys SET is_revoked = TRUE WHERE id = $1 AND user_id = $2 RETURNING *;
 

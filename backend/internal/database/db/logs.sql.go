@@ -13,11 +13,39 @@ import (
 )
 
 const deleteOldRequestLogs = `-- name: DeleteOldRequestLogs :execrows
-DELETE FROM request_logs WHERE created_at < $1
+DELETE FROM request_logs WHERE id IN (
+  SELECT l.id FROM request_logs l WHERE l.created_at < $1 ORDER BY l.created_at LIMIT $2
+)
 `
 
-func (q *Queries) DeleteOldRequestLogs(ctx context.Context, createdAt pgtype.Timestamptz) (int64, error) {
-	result, err := q.db.Exec(ctx, deleteOldRequestLogs, createdAt)
+type DeleteOldRequestLogsParams struct {
+	Before pgtype.Timestamptz `json:"before"`
+	Batch  int32              `json:"batch"`
+}
+
+func (q *Queries) DeleteOldRequestLogs(ctx context.Context, arg DeleteOldRequestLogsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteOldRequestLogs, arg.Before, arg.Batch)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const deleteOldRouteStats = `-- name: DeleteOldRouteStats :execrows
+DELETE FROM route_stats_minute s USING (
+  SELECT o.route_id, o.bucket_start, o.status_code FROM route_stats_minute o
+  WHERE o.bucket_start < $1 ORDER BY o.bucket_start LIMIT $2
+) d
+WHERE s.route_id = d.route_id AND s.bucket_start = d.bucket_start AND s.status_code = d.status_code
+`
+
+type DeleteOldRouteStatsParams struct {
+	Before pgtype.Timestamptz `json:"before"`
+	Batch  int32              `json:"batch"`
+}
+
+func (q *Queries) DeleteOldRouteStats(ctx context.Context, arg DeleteOldRouteStatsParams) (int64, error) {
+	result, err := q.db.Exec(ctx, deleteOldRouteStats, arg.Before, arg.Batch)
 	if err != nil {
 		return 0, err
 	}

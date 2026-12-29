@@ -65,7 +65,7 @@ func TestKeyAuth(t *testing.T) {
 
 	st, m, _ := c.do("POST", "/api/routes/"+r1+"/keys", map[string]any{"name": "k1"}, "same")
 	raw := m["key"].(string)
-	if st != 201 || !strings.HasPrefix(raw, "gwx_live_") || len(raw) < 40 || m["key_prefix"] != raw[:12] {
+	if st != 201 || !strings.HasPrefix(raw, keycache.Prefix) || len(raw) < 40 || m["key_prefix"] != raw[:12] {
 		t.Fatalf("bad key response: %d %v", st, m)
 	}
 	// only hash + prefix are stored; list never returns the raw key

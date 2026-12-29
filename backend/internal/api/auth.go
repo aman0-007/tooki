@@ -100,8 +100,8 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	email := strings.ToLower(strings.TrimSpace(in.Email))
-	if s.thr.emailLocked(email) {
-		tooMany(w)
+	if wait := s.thr.lockedFor(email); wait > 0 {
+		tooMany(w, wait)
 		return
 	}
 	u, err := s.q.GetUserByEmail(r.Context(), email)

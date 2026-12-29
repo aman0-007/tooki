@@ -59,5 +59,9 @@ func (s PGStore) TouchKeys(ctx context.Context, ids []string, at []time.Time) er
 }
 
 func (s PGStore) DeleteLogsBefore(ctx context.Context, t time.Time) (int64, error) {
-	return s.Q.DeleteOldRequestLogs(ctx, ts(t))
+	return s.Q.DeleteOldRequestLogs(ctx, db.DeleteOldRequestLogsParams{Before: ts(t), Batch: DeleteBatch})
+}
+
+func (s PGStore) DeleteStatsBefore(ctx context.Context, t time.Time) (int64, error) {
+	return s.Q.DeleteOldRouteStats(ctx, db.DeleteOldRouteStatsParams{Before: ts(t), Batch: DeleteBatch})
 }

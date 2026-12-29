@@ -243,7 +243,9 @@ func TestSSEOverridesWriteTimeout(t *testing.T) {
 	ts.Start()
 	defer ts.Close()
 	jar, _ := cookiejar.New(nil)
-	c := &client{t: t, base: ts.URL, hc: &http.Client{Jar: jar}}
+	// Password hashing can take longer than this server's write timeout, so sign up
+	// on the normal one. Cookies are shared between ports of one host.
+	c := &client{t: t, base: e.control.URL, hc: &http.Client{Jar: jar}}
 	slug := "e" + rnd()
 	c.signup(slug)
 	up := newUpstream(t)

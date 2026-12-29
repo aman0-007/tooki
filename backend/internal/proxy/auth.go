@@ -31,14 +31,25 @@ func (h *Handler) authorize(w http.ResponseWriter, r *http.Request, route routec
 	meta.UserID, meta.RouteID, meta.PathPrefix = route.UserID, route.ID, route.PathPrefix
 	raw := r.Header.Get("X-API-Key")
 	if raw == "" {
+		// Browsers send CORS preflights without the key. They are still refused,
+		// but they are not somebody guessing keys, so they must not lead to a ban.
+		if r.Method != http.MethodOptions || r.Header.Get("Access-Control-Request-Method") == "" {
+			h.authFailed(r)
+		}
+		httpx.Error(w, http.StatusUnauthorized, "invalid or missing API key")
+		return false
+	}
+	if !keycache.WellFormed(raw) {
 		h.authFailed(r)
 		httpx.Error(w, http.StatusUnauthorized, "invalid or missing API key")
 		return false
 	}
 	hash := keycache.Hash(raw)
+	scope := route.ID + "@" + strconv.Itoa(int(route.RateLimitRPM))
 	// A key that was rate limited stays blocked in memory until its
 	// Retry-After time, without asking Redis again.
-	if wait, blocked := h.opts.Shield.KeyBlocked(route.ID, hash); blocked {
+	if wait, limit, blocked := h.opts.Shield.KeyBlocked(scope, hash); blocked {
+		w.Header().Set("X-RateLimit-Limit", strconv.Itoa(limit))
 		w.Header().Set("X-RateLimit-Remaining", "0")
 		w.Header().Set("Retry-After", shield.RetrySecs(wait))
 		httpx.Error(w, http.StatusTooManyRequests, "rate limit exceeded")
@@ -46,6 +57,9 @@ func (h *Handler) authorize(w http.ResponseWriter, r *http.Request, route routec
 	}
 	e, err := h.opts.Keys.Get(r.Context(), hash)
 	if err != nil {
+		if gone(w, r) {
+			return false
+		}
 		// Redis had no answer and PostgreSQL failed: fail closed.
 		h.opts.Log.Error("key lookup failed", "request_id", middleware.GetRequestID(r.Context()))
 		httpx.Error(w, http.StatusServiceUnavailable, "service unavailable")
@@ -66,6 +80,10 @@ func (h *Handler) authorize(w http.ResponseWriter, r *http.Request, route routec
 		limit = int(e.RateLimitRPM)
 	}
 	res := h.opts.Limiter.Allow(r.Context(), route.ID, hash, limit)
+	if res.Canceled {
+		w.WriteHeader(statusClientClosed)
+		return false
+	}
 	w.Header().Set("X-RateLimit-Limit", strconv.Itoa(res.Limit))
 	w.Header().Set("X-RateLimit-Remaining", strconv.Itoa(res.Remaining))
 	if !res.Allowed {
@@ -74,7 +92,7 @@ func (h *Handler) authorize(w http.ResponseWriter, r *http.Request, route routec
 			secs = 1
 		}
 		w.Header().Set("Retry-After", strconv.Itoa(secs))
-		h.opts.Shield.BlockKey(route.ID, hash, res.RetryAfter)
+		h.opts.Shield.BlockKey(scope, hash, limit, res.RetryAfter)
 		httpx.Error(w, http.StatusTooManyRequests, "rate limit exceeded")
 		return false
 	}

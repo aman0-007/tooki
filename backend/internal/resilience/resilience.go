@@ -5,6 +5,7 @@ package resilience
 
 import (
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/sony/gobreaker"
@@ -43,6 +44,8 @@ type Guard struct {
 	ver string
 	sem chan struct{}
 	cb  *gobreaker.TwoStepCircuitBreaker
+	// openUntil (unix nanos) is when an open circuit starts probing again.
+	openUntil atomic.Int64
 }
 
 // Registry hands out one Guard per route.
@@ -71,18 +74,36 @@ func (r *Registry) For(routeID, ver string, maxConcurrent int) *Guard {
 	g := &Guard{
 		ver: ver,
 		sem: make(chan struct{}, maxConcurrent),
-		cb: gobreaker.NewTwoStepCircuitBreaker(gobreaker.Settings{
-			Name:        routeID,
-			MaxRequests: cfg.HalfOpenMax,
-			Interval:    cfg.Window,
-			Timeout:     cfg.OpenFor,
-			ReadyToTrip: func(c gobreaker.Counts) bool {
-				return c.Requests >= cfg.MinRequests && float64(c.TotalFailures)/float64(c.Requests) >= cfg.FailureRatio
-			},
-		}),
 	}
+	g.cb = gobreaker.NewTwoStepCircuitBreaker(gobreaker.Settings{
+		Name:        routeID,
+		MaxRequests: cfg.HalfOpenMax,
+		Interval:    cfg.Window,
+		Timeout:     cfg.OpenFor,
+		ReadyToTrip: func(c gobreaker.Counts) bool {
+			return c.Requests >= cfg.MinRequests && float64(c.TotalFailures)/float64(c.Requests) >= cfg.FailureRatio
+		},
+		OnStateChange: func(_ string, _, to gobreaker.State) {
+			if to == gobreaker.StateOpen {
+				g.openUntil.Store(time.Now().Add(cfg.OpenFor).UnixNano())
+			}
+		},
+	})
 	r.m[routeID] = g
 	return g
+}
+
+// Forget drops a deleted route's guard, which would otherwise stay in memory.
+func (r *Registry) Forget(routeID string) {
+	r.mu.Lock()
+	delete(r.m, routeID)
+	r.mu.Unlock()
+}
+
+// RetryAfter is how long until an open circuit lets a probe through (0 when it
+// already does).
+func (g *Guard) RetryAfter() time.Duration {
+	return max(0, time.Until(time.Unix(0, g.openUntil.Load())))
 }
 
 // State reports "closed", "open" or "half-open" (closed for unknown routes).

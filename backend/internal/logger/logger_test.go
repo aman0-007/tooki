@@ -21,7 +21,8 @@ func (blockedStore) UpsertStats(context.Context, StatRow) error  { return nil }
 func (blockedStore) TouchKeys(context.Context, []string, []time.Time) error {
 	return nil
 }
-func (blockedStore) DeleteLogsBefore(context.Context, time.Time) (int64, error) { return 0, nil }
+func (blockedStore) DeleteLogsBefore(context.Context, time.Time) (int64, error)  { return 0, nil }
+func (blockedStore) DeleteStatsBefore(context.Context, time.Time) (int64, error) { return 0, nil }
 
 func TestRecordNeverBlocksWhenFull(t *testing.T) {
 	st := blockedStore{release: make(chan struct{})}
@@ -107,7 +108,8 @@ func (*captureStore) UpsertStats(context.Context, StatRow) error { return nil }
 func (*captureStore) TouchKeys(context.Context, []string, []time.Time) error {
 	return nil
 }
-func (*captureStore) DeleteLogsBefore(context.Context, time.Time) (int64, error) { return 0, nil }
+func (*captureStore) DeleteLogsBefore(context.Context, time.Time) (int64, error)  { return 0, nil }
+func (*captureStore) DeleteStatsBefore(context.Context, time.Time) (int64, error) { return 0, nil }
 
 func TestSanitizePathIsSafeForPostgres(t *testing.T) {
 	long := "/" + strings.Repeat("é", maxPathLen) // multi-byte: byte cut lands mid-rune

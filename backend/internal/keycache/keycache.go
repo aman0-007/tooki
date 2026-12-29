@@ -8,12 +8,15 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/redis/go-redis/v9"
+	"golang.org/x/sync/singleflight"
 
+	"gatewayx/internal/backoff"
 	"gatewayx/internal/database/db"
 )
 
@@ -31,6 +34,34 @@ type Entry struct {
 	RouteID      string `json:"route_id,omitempty"`
 	RateLimitRPM int32  `json:"rate_limit_rpm,omitempty"` // 0 = use the route default
 	Revoked      bool   `json:"revoked,omitempty"`
+}
+
+// Prefix starts every API key this gateway issues; LegacyPrefix is the one used
+// before the rename. Both stay valid.
+const (
+	Prefix       = "ltc_live_"
+	LegacyPrefix = "gwx_live_"
+	secretLen    = 43 // 32 random bytes, base64url without padding
+)
+
+// WellFormed is a cheap shape check, so junk never reaches Redis or PostgreSQL.
+func WellFormed(raw string) bool {
+	s, ok := strings.CutPrefix(raw, Prefix)
+	if !ok {
+		if s, ok = strings.CutPrefix(raw, LegacyPrefix); !ok {
+			return false
+		}
+	}
+	if len(s) != secretLen {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_') {
+			return false
+		}
+	}
+	return true
 }
 
 // Hash returns the hex SHA-256 of a raw key. Raw keys are never stored or logged.
@@ -54,6 +85,8 @@ type Cache struct {
 	rdb     *redis.Client
 	q       *db.Queries
 	timeout time.Duration
+	gate    backoff.Gate
+	sf      singleflight.Group
 }
 
 func New(rdb *redis.Client, q *db.Queries, redisTimeout time.Duration) *Cache {
@@ -65,15 +98,32 @@ func key(hash string) string { return "gw:key:" + hash }
 // Get returns the entry for a key hash. An error means PostgreSQL failed too
 // (and Redis had no answer): callers must fail closed.
 func (c *Cache) Get(ctx context.Context, hash string) (Entry, error) {
-	rctx, cancel := context.WithTimeout(ctx, c.timeout)
-	b, err := c.rdb.Get(rctx, key(hash)).Bytes()
-	cancel()
-	if err == nil {
-		var e Entry
-		if json.Unmarshal(b, &e) == nil {
-			return e, nil
+	if !c.gate.Down() {
+		rctx, cancel := context.WithTimeout(ctx, c.timeout)
+		b, err := c.rdb.Get(rctx, key(hash)).Bytes()
+		cancel()
+		if err == nil {
+			var e Entry
+			if json.Unmarshal(b, &e) == nil {
+				return e, nil
+			}
+		} else if !errors.Is(err, redis.Nil) && ctx.Err() == nil {
+			c.gate.Trip()
 		}
 	}
+	if err := ctx.Err(); err != nil {
+		return Entry{}, err // the caller is gone: don't spend a database query on it
+	}
+	// Shared and detached: see routecache.
+	v, err, _ := c.sf.Do(hash, func() (any, error) { return c.load(context.WithoutCancel(ctx), hash) })
+	if err != nil {
+		return Entry{}, err
+	}
+	return v.(Entry), nil
+}
+
+// load reads the key from PostgreSQL and fills Redis.
+func (c *Cache) load(ctx context.Context, hash string) (Entry, error) {
 	dctx, dcancel := context.WithTimeout(ctx, dbTimeout) // a stalled PostgreSQL must not hang requests
 	row, err := c.q.GetAPIKeyByHash(dctx, hash)
 	dcancel()
@@ -87,7 +137,7 @@ func (c *Cache) Get(ctx context.Context, hash string) (Entry, error) {
 	default:
 		e = FromDB(row)
 	}
-	if b, err := json.Marshal(e); err == nil {
+	if b, err := json.Marshal(e); err == nil && !c.gate.Down() {
 		rctx, cancel := context.WithTimeout(ctx, c.timeout)
 		_ = c.rdb.SetNX(rctx, key(hash), b, ttl).Err() // NX: never clobber a fresher control-plane write
 		cancel()

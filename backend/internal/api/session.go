@@ -55,7 +55,10 @@ func (s *sessionStore) create(ctx context.Context, w http.ResponseWriter, sess s
 		return err
 	}
 	http.SetCookie(w, &http.Cookie{
-		Name: cookieName, Value: token, Path: "/", MaxAge: int(s.ttl.Seconds()),
+		Name: cookieName, Value: token, Path: "/",
+		// The server ends idle sessions. A cookie that expired after the idle time
+		// would sign out people who use the dashboard every day.
+		MaxAge:   int(maxSessionAge.Seconds()),
 		HttpOnly: true, Secure: s.secure, SameSite: http.SameSiteLaxMode,
 	})
 	return nil

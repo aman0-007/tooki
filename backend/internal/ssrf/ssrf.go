@@ -20,7 +20,9 @@ var ErrBlocked = errors.New("upstream address is not allowed")
 var extraBlocked = mustPrefixes(
 	"0.0.0.0/8", "100.64.0.0/10", "192.0.0.0/24", "198.18.0.0/15", "240.0.0.0/4",
 	"169.254.169.254/32", "fd00:ec2::254/128", // cloud metadata
-	"64:ff9b::/96", "2002::/16", // NAT64 / 6to4 can smuggle v4 targets
+	// These embed or tunnel IPv4 targets: v4-compatible, NAT64 (well-known and
+	// local-use), Teredo and 6to4.
+	"::/96", "64:ff9b::/96", "64:ff9b:1::/48", "2001::/32", "2002::/16",
 )
 
 func mustPrefixes(ss ...string) []netip.Prefix {

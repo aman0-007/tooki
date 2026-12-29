@@ -25,6 +25,9 @@ import (
 
 var prefixRe = regexp.MustCompile(`^/[A-Za-z0-9._~-]+(?:/[A-Za-z0-9._~-]+)*$`)
 
+// maxRoutes caps a workspace: its routes are cached and matched as one list.
+const maxRoutes = 200
+
 func reqID(r *http.Request) string { return middleware.GetRequestID(r.Context()) }
 
 type routeResp struct {
@@ -65,7 +68,7 @@ type routeIn struct {
 	IsActive      *bool   `json:"is_active"`
 }
 
-func (s *Server) validateRoute(ctx context.Context, p db.CreateRouteParams) error {
+func (s *Server) validateRoute(ctx context.Context, p db.CreateRouteParams, checkTarget bool) error {
 	if len(p.PathPrefix) > 100 || !prefixRe.MatchString(p.PathPrefix) {
 		return errors.New("path_prefix must look like /funds (letters, digits, . _ ~ -), up to 100 chars")
 	}
@@ -81,8 +84,10 @@ func (s *Server) validateRoute(ctx context.Context, p db.CreateRouteParams) erro
 	if err != nil {
 		return err
 	}
-	if err := s.checkHost(ctx, u.Hostname()); err != nil {
-		return err
+	if checkTarget {
+		if err := s.checkHost(ctx, u.Hostname()); err != nil {
+			return err
+		}
 	}
 	switch {
 	case p.RateLimitRpm < 1 || p.RateLimitRpm > 1_000_000:
@@ -172,8 +177,15 @@ func (s *Server) createRoute(w http.ResponseWriter, r *http.Request) {
 	if in.IsActive != nil {
 		p.IsActive = *in.IsActive
 	}
-	if err := s.validateRoute(r.Context(), p); err != nil {
+	if err := s.validateRoute(r.Context(), p, true); err != nil {
 		httpx.Error(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if n, err := s.q.CountRoutes(r.Context(), p.UserID); err != nil {
+		s.dbError(w, r, err)
+		return
+	} else if n >= maxRoutes {
+		httpx.Error(w, http.StatusConflict, "this workspace already has 200 routes; delete one first")
 		return
 	}
 	secret, err := secrets.NewSecret()
@@ -212,23 +224,25 @@ func (s *Server) updateRoute(w http.ResponseWriter, r *http.Request) {
 	if !decode(w, r, &in) {
 		return
 	}
+	if in.TargetURL != nil {
+		t := strings.TrimRight(*in.TargetURL, "/")
+		in.TargetURL = &t
+	}
 	p := db.CreateRouteParams{
-		PathPrefix: pick(in.PathPrefix, cur.PathPrefix), TargetUrl: strings.TrimRight(pick(in.TargetURL, cur.TargetUrl), "/"),
+		PathPrefix: pick(in.PathPrefix, cur.PathPrefix), TargetUrl: pick(in.TargetURL, cur.TargetUrl),
 		RateLimitRpm: def(in.RateLimitRPM, cur.RateLimitRpm), CacheTtlSec: def(in.CacheTTLSec, cur.CacheTtlSec),
 		MaxConcurrent: def(in.MaxConcurrent, cur.MaxConcurrent), TimeoutMs: def(in.TimeoutMs, cur.TimeoutMs),
-		IsActive: cur.IsActive,
 	}
-	if in.IsActive != nil {
-		p.IsActive = *in.IsActive
-	}
-	if err := s.validateRoute(r.Context(), p); err != nil {
+	// An unchanged target isn't resolved again: a route whose DNS has gone bad must
+	// still be possible to pause. The dialer checks every connection anyway.
+	if err := s.validateRoute(r.Context(), p, p.TargetUrl != cur.TargetUrl); err != nil {
 		httpx.Error(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	row, err := s.q.UpdateRoute(r.Context(), db.UpdateRouteParams{
-		ID: cur.ID, UserID: cur.UserID, PathPrefix: p.PathPrefix, TargetUrl: p.TargetUrl,
-		RateLimitRpm: p.RateLimitRpm, CacheTtlSec: p.CacheTtlSec, MaxConcurrent: p.MaxConcurrent,
-		TimeoutMs: p.TimeoutMs, IsActive: p.IsActive,
+		ID: cur.ID, UserID: cur.UserID, PathPrefix: optText(in.PathPrefix), TargetUrl: optText(in.TargetURL),
+		RateLimitRpm: optInt(in.RateLimitRPM), CacheTtlSec: optInt(in.CacheTTLSec),
+		MaxConcurrent: optInt(in.MaxConcurrent), TimeoutMs: optInt(in.TimeoutMs), IsActive: optBool(in.IsActive),
 	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		httpx.Error(w, http.StatusNotFound, "route not found")
@@ -240,6 +254,27 @@ func (s *Server) updateRoute(w http.ResponseWriter, r *http.Request) {
 	}
 	s.refreshCache(r, sessionFrom(r).Slug)
 	httpx.JSON(w, http.StatusOK, s.toRouteResp(row))
+}
+
+func optText(v *string) pgtype.Text {
+	if v == nil {
+		return pgtype.Text{}
+	}
+	return pgtype.Text{String: *v, Valid: true}
+}
+
+func optInt(v *int32) pgtype.Int4 {
+	if v == nil {
+		return pgtype.Int4{}
+	}
+	return pgtype.Int4{Int32: *v, Valid: true}
+}
+
+func optBool(v *bool) pgtype.Bool {
+	if v == nil {
+		return pgtype.Bool{}
+	}
+	return pgtype.Bool{Bool: *v, Valid: true}
 }
 
 func (s *Server) deleteRoute(w http.ResponseWriter, r *http.Request) {
@@ -255,6 +290,9 @@ func (s *Server) deleteRoute(w http.ResponseWriter, r *http.Request) {
 	if n == 0 {
 		httpx.Error(w, http.StatusNotFound, "route not found")
 		return
+	}
+	if s.Breakers != nil {
+		s.Breakers.Forget(uuid.UUID(id.Bytes).String())
 	}
 	s.refreshCache(r, sessionFrom(r).Slug)
 	w.WriteHeader(http.StatusNoContent)
