@@ -11,7 +11,7 @@ WHERE r.user_id = $1 AND s.bucket_start >= $2;
 SELECT COUNT(*)::bigint FROM routes WHERE user_id = $1 AND is_active;
 
 -- name: CountActiveKeys :one
-SELECT COUNT(*)::bigint FROM api_keys WHERE user_id = $1 AND NOT is_revoked;
+SELECT COUNT(*)::bigint FROM api_keys WHERE user_id = $1 AND NOT is_revoked AND (expires_at IS NULL OR expires_at > NOW());
 
 -- name: StatsTraffic :many
 SELECT date_bin(sqlc.arg(step)::interval, s.bucket_start, TIMESTAMPTZ '2000-01-01 00:00:00+00')::timestamptz AS bucket,

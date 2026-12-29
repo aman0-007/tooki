@@ -62,6 +62,8 @@ export const api = {
   signup: (b: SignupRequest) => request<User>('POST', '/api/auth/signup', b),
   login: (b: LoginRequest) => request<User>('POST', '/api/auth/login', b),
   logout: () => request<void>('POST', '/api/auth/logout'),
+  authConfig: () => request<components['schemas']['AuthConfig']>('GET', '/api/auth/config'),
+  changePassword: (b: components['schemas']['PasswordChange']) => request<void>('POST', '/api/auth/password', b),
   me: () => request<User>('GET', '/api/auth/me'),
   listRoutes: () => request<Route[]>('GET', '/api/routes'),
   createRoute: (b: RouteCreate) => request<RouteCreated>('POST', '/api/routes', b),
@@ -77,5 +79,6 @@ export const api = {
   topLimitedIps: (r: Range) => request<TopLimitedIPs>('GET', `/api/stats/top-limited-ips?range=${r}`),
   recentLogs: (limit: number, routeId?: string) =>
     request<{ logs: LogEvent[] }>('GET', `/api/logs/recent?limit=${limit}${routeId ? `&route_id=${encodeURIComponent(routeId)}` : ''}`),
+  setKeyExpiry: (id: string, expires_at: string | null) => request<ApiKey>('PATCH', `/api/keys/${id}`, { expires_at }),
   revokeKey: (id: string) => request<ApiKey>('DELETE', `/api/keys/${id}`),
 }

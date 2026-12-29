@@ -5,6 +5,7 @@ import (
 	"math"
 	"net/http"
 	"strconv"
+	"time"
 
 	"tooki/internal/httpx"
 	"tooki/internal/keycache"
@@ -68,6 +69,12 @@ func (h *Handler) authorize(w http.ResponseWriter, r *http.Request, route routec
 	if !e.Found || e.Revoked {
 		h.authFailed(r)
 		httpx.Error(w, http.StatusUnauthorized, "invalid or missing API key")
+		return false
+	}
+	if e.Expired(time.Now()) {
+		// Whoever sends this once held the key, so it doesn't count as guessing
+		// and can be told what is wrong.
+		httpx.Error(w, http.StatusUnauthorized, "API key has expired")
 		return false
 	}
 	meta.APIKeyID = e.ID

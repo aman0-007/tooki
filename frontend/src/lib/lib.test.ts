@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Route } from '../api/client'
 import { buckets, niceMax, sumTraffic } from './chart'
+import { expiryTime, keyState, localDate, timeLeft } from './keys'
 import { mergeLogs } from './logs'
 import { routeChanges, routeFields, validateRoute } from './route'
 import { buildCurl, checkTestPath, prettyBody, validateHeaders } from './testRequest'
@@ -85,5 +86,28 @@ describe('test panel', () => {
   })
   it('never puts the key in the curl command', () => {
     expect(buildCurl({ method: 'HEAD', url: 'http://x/a', headers: [], body: '' })).toBe("curl -I 'http://x/a' \\\n  -H 'X-API-Key: YOUR_API_KEY'")
+  })
+})
+
+describe('key expiry', () => {
+  const now = new Date(2027, 0, 10, 12).getTime()
+  const inDays = (d: number) => new Date(now + d * 86_400_000).toISOString()
+  it('names the state', () => {
+    expect(keyState({ expires_at: null }, now)).toBe('active')
+    expect(keyState({ expires_at: inDays(30) }, now)).toBe('active')
+    expect(keyState({ expires_at: inDays(3) }, now)).toBe('ending')
+    expect(keyState({ expires_at: inDays(7) }, now - 15_000)).toBe('ending') // the page's clock runs a little behind
+    expect(keyState({ expires_at: new Date(now).toISOString() }, now)).toBe('expired')
+    expect(keyState({ is_revoked: true, expires_at: inDays(-1) }, now)).toBe('revoked')
+    expect([timeLeft(inDays(3), now), timeLeft(inDays(1), now), timeLeft(inDays(0), now)]).toEqual(['3 days', '24 h', '1 min'])
+  })
+  it('turns a choice into a time', () => {
+    expect(expiryTime('', '', now)).toEqual({ at: null })
+    expect(expiryTime('7', '', now)).toEqual({ at: inDays(7) })
+    expect(expiryTime('date', '2027-01-10', now)).toEqual({ at: new Date(2027, 0, 10, 23, 59, 59).toISOString() }) // today still counts
+    expect(expiryTime('date', '2027-01-09', now)).toHaveProperty('error')
+    expect(expiryTime('date', '', now)).toHaveProperty('error')
+    expect(expiryTime('date', '2047-01-01', now)).toHaveProperty('error')
+    expect(localDate(now)).toBe('2027-01-10')
   })
 })

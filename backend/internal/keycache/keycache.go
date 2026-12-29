@@ -34,7 +34,12 @@ type Entry struct {
 	RouteID      string `json:"route_id,omitempty"`
 	RateLimitRPM int32  `json:"rate_limit_rpm,omitempty"` // 0 = use the route default
 	Revoked      bool   `json:"revoked,omitempty"`
+	ExpiresAt    int64  `json:"expires_at,omitempty"` // unix ms, 0 = never
 }
+
+// Expired reports whether the key has passed its end date. It is checked on every
+// request, so a cached entry stops working on time.
+func (e Entry) Expired(now time.Time) bool { return e.ExpiresAt != 0 && now.UnixMilli() >= e.ExpiresAt }
 
 // Prefix starts every API key this gateway issues; LegacyPrefix is the one used
 // before the rename. Both stay valid.
@@ -77,6 +82,9 @@ func FromDB(k db.ApiKey) Entry {
 	}
 	if k.RateLimitRpm.Valid {
 		e.RateLimitRPM = k.RateLimitRpm.Int32
+	}
+	if k.ExpiresAt.Valid {
+		e.ExpiresAt = k.ExpiresAt.Time.UnixMilli()
 	}
 	return e
 }
@@ -163,4 +171,26 @@ func (c *Cache) Put(ctx context.Context, hash string, e Entry) error {
 		time.Sleep(50 * time.Millisecond)
 	}
 	return errors.Join(errors.New("redis key cache update failed"), last)
+}
+
+// PutChanged is Put for a change that can be overtaken by a revocation. It reads
+// the row again afterwards, so an older write can't leave a revoked key working.
+func (c *Cache) PutChanged(ctx context.Context, row db.ApiKey) error {
+	for i := 0; i < 5; i++ {
+		if err := c.Put(ctx, row.KeyHash, FromDB(row)); err != nil {
+			return err
+		}
+		latest, err := c.q.GetAPIKeyByHash(ctx, row.KeyHash)
+		if errors.Is(err, pgx.ErrNoRows) { // deleted with its route
+			return c.Put(ctx, row.KeyHash, Entry{})
+		}
+		if err != nil {
+			return err
+		}
+		if FromDB(latest) == FromDB(row) {
+			return nil
+		}
+		row = latest
+	}
+	return errors.New("key keeps changing")
 }

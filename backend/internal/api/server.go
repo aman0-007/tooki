@@ -4,6 +4,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
 
@@ -44,6 +46,7 @@ type Deps struct {
 	CookieSecure   bool
 	AllowedOrigins []string
 	OpenAPI        []byte
+	Signups        string // SignupsOpen (also ""), SignupsFirst or SignupsClosed
 	// LookupIP resolves hostnames when validating target_url (tests override).
 	LookupIP func(ctx context.Context, host string) ([]net.IP, error)
 	// AllowCIDRs mirrors UPSTREAM_ALLOW_CIDRS for create-time target validation.
@@ -87,8 +90,10 @@ func New(d Deps) http.Handler {
 		r.Route("/api/auth", func(r chi.Router) {
 			r.Post("/signup", s.signup)
 			r.Post("/login", s.login)
+			r.Get("/config", s.authConfig)
 			r.Post("/logout", s.logout)
 			r.With(s.requireSession).Get("/me", s.me)
+			r.With(s.requireSession).Post("/password", s.changePassword)
 		})
 		r.Route("/api/routes", func(r chi.Router) {
 			r.Use(s.requireSession)
@@ -100,6 +105,7 @@ func New(d Deps) http.Handler {
 			r.Get("/{id}/keys", s.listKeys)
 			r.Post("/{id}/keys", s.createKey)
 		})
+		r.With(s.requireSession).Patch("/api/keys/{id}", s.updateKey)
 		r.With(s.requireSession).Delete("/api/keys/{id}", s.revokeKey)
 		r.Route("/api/stats", func(r chi.Router) {
 			r.Use(s.requireSession)
@@ -177,9 +183,25 @@ func (s *Server) originAllowed(origin, host string) bool {
 
 type ctxKey struct{}
 
+// session returns the caller's session, or errNoSession when there is none or
+// the password has changed since it started.
+func (s *Server) session(r *http.Request) (*session, error) {
+	sess, err := s.sess.get(r.Context(), r)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), s.DepTimeout)
+	defer cancel()
+	epoch, err := s.q.GetSessionEpoch(ctx, userUUID(sess))
+	if errors.Is(err, pgx.ErrNoRows) || err == nil && epoch != sess.Epoch {
+		return nil, errNoSession
+	}
+	return sess, err
+}
+
 func (s *Server) requireSession(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		sess, err := s.sess.get(r.Context(), r)
+		sess, err := s.session(r)
 		if err == errNoSession {
 			httpx.Error(w, http.StatusUnauthorized, "authentication required")
 			return

@@ -12,7 +12,7 @@ import (
 )
 
 const countActiveKeys = `-- name: CountActiveKeys :one
-SELECT COUNT(*)::bigint FROM api_keys WHERE user_id = $1 AND NOT is_revoked
+SELECT COUNT(*)::bigint FROM api_keys WHERE user_id = $1 AND NOT is_revoked AND (expires_at IS NULL OR expires_at > NOW())
 `
 
 func (q *Queries) CountActiveKeys(ctx context.Context, userID pgtype.UUID) (int64, error) {

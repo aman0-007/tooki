@@ -76,7 +76,7 @@ export function prettyBody(text: string, contentType: string | null, truncated: 
 export function hintFor(status: number, headers: [string, string][]): string | null {
   const h = (n: string) => headers.find(([k]) => k.toLowerCase() === n)?.[1]
   switch (status) {
-    case 401: return 'The API key is missing, unknown or revoked. Paste a key for this route in the API key field.'
+    case 401: return 'The API key is missing, unknown, revoked or expired. Paste a key for this route in the API key field.'
     case 403: return 'The key is valid but belongs to another route. Use a key created for this route.'
     case 404: return 'The gateway has no active route for this path. Check the path, and that the route is not paused. If the gateway passed the request on, your backend may not know this path.'
     case 429: {

@@ -58,7 +58,8 @@ export interface paths {
         put?: never;
         /**
          * Create an account and start a session
-         * @description Reserved slugs (api, admin, login, docs, healthz) are rejected.
+         * @description Reserved slugs (api, admin, login, docs, healthz) are rejected. The operator can close
+         *     signups with SIGNUPS; they are then refused with 403.
          */
         post: {
             parameters: {
@@ -215,6 +216,131 @@ export interface paths {
                 };
                 403: components["responses"]["Forbidden"];
                 /** @description Cookie cleared but the server-side session could not be deleted (Redis down); retry */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/config": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Whether this gateway accepts signups */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["AuthConfig"];
+                    };
+                };
+                /** @description PostgreSQL is unavailable */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/auth/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Change the password
+         * @description Ends every other session of this user. This browser gets a new session cookie.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["PasswordChange"];
+                };
+            };
+            responses: {
+                /** @description Changed; sets a new session cookie */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                /** @description The password was changed at the same moment by another request */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description The current password is wrong */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Too many attempts; see Retry-After */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Server busy (password hashing capacity) or dependency down */
                 503: {
                     headers: {
                         [name: string]: unknown;
@@ -595,7 +721,50 @@ export interface paths {
         };
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * Change when an API key expires
+         * @description Takes effect on the data plane immediately. To replace a key without locking callers out, create a
+         *     new one and give the old one an end date. A revoked or expired key can't be brought back.
+         */
+        patch: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    /** @description Key id */
+                    id: string;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["ApiKeyUpdate"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ApiKey"];
+                    };
+                };
+                400: components["responses"]["BadRequest"];
+                401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
+                /** @description Key not found (or not owned by the user), or already revoked or expired */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
         trace?: never;
     };
     "/api/stats/overview": {
@@ -892,6 +1061,13 @@ export interface components {
             password: string;
             workspace_slug: string;
         };
+        AuthConfig: {
+            signup_open: boolean;
+        };
+        PasswordChange: {
+            current_password: string;
+            new_password: string;
+        };
         LoginRequest: {
             /** Format: email */
             email: string;
@@ -951,6 +1127,18 @@ export interface components {
             name: string;
             /** @description Overrides the route default when set. */
             rate_limit_rpm?: number;
+            /**
+             * Format: date-time
+             * @description When the key stops working, at most 10 years from now. Missing or null means never.
+             */
+            expires_at?: string | null;
+        };
+        ApiKeyUpdate: {
+            /**
+             * Format: date-time
+             * @description null means never.
+             */
+            expires_at: string | null;
         };
         ApiKey: {
             /** Format: uuid */
@@ -967,6 +1155,11 @@ export interface components {
              * @description Updated in batches.
              */
             last_used_at?: string | null;
+            /**
+             * Format: date-time
+             * @description The key is refused from this moment on. null means never.
+             */
+            expires_at?: string | null;
             /** Format: date-time */
             created_at?: string;
         };

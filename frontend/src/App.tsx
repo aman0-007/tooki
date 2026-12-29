@@ -55,6 +55,14 @@ function PublicOnly({ children }: { children: ReactNode }) {
   return children
 }
 
+/** Only a clear "no" hides signing up: if the question fails, the server still refuses by itself. */
+function useSignupOpen() {
+  const c = useQuery({ queryKey: ['auth-config'], queryFn: api.authConfig, staleTime: 30_000 })
+  return c.data?.signup_open !== false
+}
+const Home = () => <Landing signupOpen={useSignupOpen()} />
+const AuthPage = ({ mode }: { mode: 'login' | 'signup' }) => <Auth mode={mode} signupOpen={useSignupOpen()} />
+
 function NotFound({ embedded }: { embedded?: boolean }) {
   useTitle('Not found')
   const Wrap = embedded ? 'div' : 'main'
@@ -87,9 +95,9 @@ function Shell() {
   return (
     <Suspense fallback={<PageLoading />}>
       <Routes>
-        <Route path="/" element={<PublicOnly><Landing /></PublicOnly>} />
-        <Route path="/login" element={<PublicOnly><Auth mode="login" /></PublicOnly>} />
-        <Route path="/signup" element={<PublicOnly><Auth mode="signup" /></PublicOnly>} />
+        <Route path="/" element={<PublicOnly><Home /></PublicOnly>} />
+        <Route path="/login" element={<PublicOnly><AuthPage mode="login" /></PublicOnly>} />
+        <Route path="/signup" element={<PublicOnly><AuthPage mode="signup" /></PublicOnly>} />
         <Route path="/app" element={<Protected />}>
           <Route index element={<Overview />} />
           <Route path="getting-started" element={<GettingStarted />} />

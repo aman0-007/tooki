@@ -22,6 +22,7 @@ const maxSessionAge = 30 * 24 * time.Hour
 
 type session struct {
 	Created int64  `json:"created,omitempty"` // unix seconds; 0 for sessions made before this field existed
+	Epoch   int32  `json:"epoch,omitempty"`   // users.session_epoch when it started
 	UserID  string `json:"user_id"`
 	Email   string `json:"email"`
 	Slug    string `json:"workspace_slug"`

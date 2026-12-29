@@ -22,6 +22,7 @@ type Config struct {
 
 	EncryptionKey  []byte // 32 bytes, AES-256-GCM key for upstream secrets
 	CookieSecure   bool
+	Signups        string // open, first or closed
 	SessionTTL     time.Duration
 	AllowedOrigins []string // extra Origins (e.g. the Vite dev server) accepted on state-changing requests
 	MaxBodyBytes   int64
@@ -119,6 +120,12 @@ func Load() (*Config, error) {
 		return nil, fmt.Errorf("MAX_BODY_BYTES must be a positive integer")
 	}
 	c.MaxBodyBytes = mb
+
+	switch c.Signups = strings.ToLower(getenv("SIGNUPS", "open")); c.Signups {
+	case "open", "first", "closed":
+	default:
+		return nil, fmt.Errorf("SIGNUPS must be open, first or closed")
+	}
 
 	secure, err := strconv.ParseBool(getenv("COOKIE_SECURE", "true"))
 	if err != nil {

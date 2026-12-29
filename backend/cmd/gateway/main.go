@@ -111,7 +111,7 @@ func main() {
 	control := api.New(api.Deps{
 		Breakers: guards,
 		Pool:     pool, Redis: rdb, Box: box, Routes: routes, Keys: keys, Log: log, DepTimeout: cfg.DepTimeout,
-		SessionTTL: cfg.SessionTTL, CookieSecure: cfg.CookieSecure, AllowedOrigins: cfg.AllowedOrigins,
+		SessionTTL: cfg.SessionTTL, CookieSecure: cfg.CookieSecure, Signups: cfg.Signups, AllowedOrigins: cfg.AllowedOrigins,
 		OpenAPI: spec, AllowCIDRs: allow, TrustedProxies: cfg.TrustedProxies, Hub: hub,
 	})
 	// Order: request ID, then logging (outside everything below, so every outcome is recorded),

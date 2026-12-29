@@ -1,8 +1,9 @@
-import { useEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
-import { Activity, DoorClosed, Flag, KeyRound, LogOut, Moon, Sun, Telescope, type LucideIcon } from 'lucide-react'
+import { Activity, DoorClosed, Flag, KeyRound, LockKeyhole, LogOut, Moon, Sun, Telescope, type LucideIcon } from 'lucide-react'
 import { api, type User } from '../api/client'
+import { ChangePassword } from './ChangePassword'
 import Logo, { LogoMark } from './Bird'
 import { Menu, cx, useTheme, useToast } from './ui'
 
@@ -23,6 +24,7 @@ export default function Layout({ user }: { user: User }) {
   const toast = useToast()
   const { dark, toggle } = useTheme()
   const { pathname } = useLocation()
+  const [password, setPassword] = useState(false)
   const main = useRef<HTMLElement>(null)
   const logout = useMutation({
     mutationFn: api.logout,
@@ -65,7 +67,7 @@ export default function Layout({ user }: { user: User }) {
               label="Account"
               trigger={<span className="grid size-9 place-items-center rounded-full bg-[#ff9d8a] font-semibold text-[#3b0f1e] uppercase">{user.email.charAt(0)}</span>}
               header={<p className="mb-1 max-w-64 truncate border-b border-border px-3 pt-1.5 pb-2.5 text-sm text-muted">{user.email}</p>}
-              items={[{ label: logout.isPending ? 'Logging out…' : 'Log out', icon: <LogOut className="size-4" aria-hidden />, onSelect: () => logout.mutate() }]}
+              items={[{ label: 'Change password', icon: <LockKeyhole className="size-4" aria-hidden />, onSelect: () => setPassword(true) }, { label: logout.isPending ? 'Logging out…' : 'Log out', icon: <LogOut className="size-4" aria-hidden />, onSelect: () => logout.mutate() }]}
             />
           </div>
         </div>
@@ -74,6 +76,7 @@ export default function Layout({ user }: { user: User }) {
       <main id="main" ref={main} tabIndex={-1} className="mx-auto w-full max-w-7xl p-4 pt-7 outline-none sm:px-6 sm:pt-10 lg:pb-16">
         <Outlet />
       </main>
+      {password && <ChangePassword user={user} onClose={() => setPassword(false)} />}
 
       <nav aria-label="Main" className="on-ink fixed inset-x-3 bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-30 rounded-full bg-ink p-1.5 shadow-lg lg:hidden">
         <ul className="grid grid-cols-5">

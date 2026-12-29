@@ -86,3 +86,19 @@ func TestConfigRejectsRiskySettings(t *testing.T) {
 		}
 	})
 }
+
+func TestSignups(t *testing.T) {
+	t.Setenv("DATABASE_URL", "postgres://x")
+	t.Setenv("REDIS_URL", "redis://x")
+	t.Setenv("ENCRYPTION_KEY", "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
+	for in, want := range map[string]string{"": "open", "First": "first", "closed": "closed"} {
+		t.Setenv("SIGNUPS", in)
+		if c, err := Load(); err != nil || c.Signups != want {
+			t.Errorf("SIGNUPS=%q: %v", in, err)
+		}
+	}
+	t.Setenv("SIGNUPS", "off")
+	if _, err := Load(); err == nil {
+		t.Error("a typo must stop the start, not leave signups open")
+	}
+}

@@ -104,6 +104,7 @@ A few words you will meet: a **door** is a route, a **knock** is a request, and 
 ## Features
 
 - **Keys** per route. Only a hash is stored, and a revoked key stops working straight away
+- **Key expiry**: give a key a last day. To replace one calmly, make a new key and let the old one run out
 - **Rate limits** over a sliding minute, per route or per key, counted in Redis so instances share them
 - **Cache** for `GET` answers, and one request to the backend when many ask for the same thing at once
 - **Circuit breaker** that stops calling a failing backend, then lets a few requests test it
@@ -156,7 +157,9 @@ cache is skipped. **If both go down**, requests get a `503`. Nobody is let in un
 - Keep `ENCRYPTION_KEY` safe. Without it the stored backend secrets can't be read.
 - The live log and the breaker belong to one instance. With several, each shows and trips its own.
 - Latency percentiles are estimates from buckets, and the dashboard says so.
-- Anyone who can open the dashboard can create a workspace. Workspaces can't see each other.
+- The first person to sign up gets in, then signups close. Set `SIGNUPS=open` to let others make a workspace of their own;
+  they can't see each other's. An older `.env` without this setting stays open.
+- Changing your password logs out every other browser. There is no "forgot password" yet, so keep it somewhere safe.
 
 ## Settings
 
@@ -165,6 +168,7 @@ Everything is in [`.env.example`](.env.example), with a comment on each. The one
 | Setting | Default | What it does |
 | --- | --- | --- |
 | `VITE_GATEWAY_URL` | `http://localhost:8080` | Address the dashboard shows for your API. Run `make up` again after changing it |
+| `SIGNUPS` | `first` | Who may create a workspace: `first`, `open` or `closed` |
 | `TRUSTED_PROXIES` | empty | Proxies whose `X-Forwarded-For` is believed |
 | `UPSTREAM_ALLOW_CIDRS` | the practice backend | Private addresses a door may point at |
 | `BREAKER_FAILURE_RATIO` | `0.5` | Share of failures that trips a door |

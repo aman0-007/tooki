@@ -27,7 +27,9 @@ paths:
     post:
       tags: [Auth]
       summary: Create an account and start a session
-      description: Reserved slugs (api, admin, login, docs, healthz) are rejected.
+      description: |
+        Reserved slugs (api, admin, login, docs, healthz) are rejected. The operator can close
+        signups with SIGNUPS; they are then refused with 403.
       requestBody:
         required: true
         content:
@@ -67,6 +69,33 @@ paths:
         "204": { description: Session destroyed and cookie cleared }
         "503": { description: Cookie cleared but the server-side session could not be deleted (Redis down); retry, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
         "403": { $ref: "#/components/responses/Forbidden" }
+  /api/auth/config:
+    get:
+      tags: [Auth]
+      summary: Whether this gateway accepts signups
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/AuthConfig" } } } }
+        "503": { description: PostgreSQL is unavailable, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+  /api/auth/password:
+    post:
+      tags: [Auth]
+      summary: Change the password
+      description: Ends every other session of this user. This browser gets a new session cookie.
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PasswordChange" }
+      responses:
+        "204": { description: Changed; sets a new session cookie }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "409": { description: The password was changed at the same moment by another request, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "422": { description: The current password is wrong, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "429": { description: "Too many attempts; see Retry-After", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "503": { description: Server busy (password hashing capacity) or dependency down, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
   /api/auth/me:
     get:
       tags: [Auth]
@@ -172,6 +201,24 @@ paths:
   /api/keys/{id}:
     parameters:
       - { name: id, in: path, required: true, schema: { type: string, format: uuid }, description: Key id }
+    patch:
+      tags: [API keys]
+      summary: Change when an API key expires
+      description: |
+        Takes effect on the data plane immediately. To replace a key without locking callers out, create a
+        new one and give the old one an end date. A revoked or expired key can't be brought back.
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ApiKeyUpdate" }
+      responses:
+        "200": { description: OK, content: { application/json: { schema: { $ref: "#/components/schemas/ApiKey" } } } }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { description: "Key not found (or not owned by the user), or already revoked or expired", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
     delete:
       tags: [API keys]
       summary: Revoke an API key
@@ -290,6 +337,17 @@ components:
         email: { type: string, format: email }
         password: { type: string, minLength: 10, maxLength: 128 }
         workspace_slug: { type: string, minLength: 3, maxLength: 32, pattern: "^[a-z0-9][a-z0-9-]{1,30}[a-z0-9]$" }
+    AuthConfig:
+      type: object
+      required: [signup_open]
+      properties:
+        signup_open: { type: boolean }
+    PasswordChange:
+      type: object
+      required: [current_password, new_password]
+      properties:
+        current_password: { type: string }
+        new_password: { type: string, minLength: 10, maxLength: 128 }
     LoginRequest:
       type: object
       required: [email, password]
@@ -345,6 +403,12 @@ components:
       properties:
         name: { type: string, maxLength: 100 }
         rate_limit_rpm: { type: integer, minimum: 1, maximum: 1000000, description: Overrides the route default when set. }
+        expires_at: { type: string, format: date-time, nullable: true, description: "When the key stops working, at most 10 years from now. Missing or null means never." }
+    ApiKeyUpdate:
+      type: object
+      required: [expires_at]
+      properties:
+        expires_at: { type: string, format: date-time, nullable: true, description: "null means never." }
     ApiKey:
       type: object
       properties:
@@ -355,6 +419,7 @@ components:
         rate_limit_rpm: { type: integer, nullable: true }
         is_revoked: { type: boolean }
         last_used_at: { type: string, format: date-time, nullable: true, description: Updated in batches. }
+        expires_at: { type: string, format: date-time, nullable: true, description: "The key is refused from this moment on. null means never." }
         created_at: { type: string, format: date-time }
     ApiKeyCreated:
       allOf:

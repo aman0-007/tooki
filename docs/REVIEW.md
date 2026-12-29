@@ -2,7 +2,7 @@
 
 Scope: read-only audit of the code on branch `step-11-review-and-fix` against SPEC sections 1, 5, 6, 7.
 Method: code reading only. Tests, govulncheck, npm audit and lint were **not** run. No CI output was supplied, so none is included.
-Status: H-1 and H-2 fixed in Phase 2. Phase 3 fixed M-1, M-2, M-3, M-4, M-5, M-7 and most Low findings (see each entry). Still open: M-6 and M-8 (Deferred, need decisions); Won't fix: L-2, L-6, L-13, L-14 and parts of L-15.
+Status: H-1 and H-2 fixed in Phase 2. Phase 3 fixed M-1, M-2, M-3, M-4, M-5, M-7 and most Low findings (see each entry). M-6 was fixed later. Still open: M-8, only when signups are open; Won't fix: L-2, L-6, L-13, L-14 and parts of L-15.
 All paths are under `backend/` unless noted. Line numbers are for this commit.
 
 **Note:** `scripts/smoke-test.sh` and `.github/workflows/ci.yml` do not exist on this branch (`git ls-files` finds neither). Phase 2 regression tests will be Go tests unless those files are added.
@@ -13,7 +13,7 @@ All paths are under `backend/` unless noted. Line numbers are for this commit.
 | :--- | :--- |
 | Critical | 0 |
 | High | 2 |
-| Medium | 8 (6 fixed, 2 deferred) |
+| Medium | 8 (7 fixed, 1 partly) |
 | Low | 15 (10 fixed, 1 partly, 4 won't fix) |
 
 ## Verified clean (no finding)
@@ -84,7 +84,7 @@ All paths are under `backend/` unless noted. Line numbers are for this commit.
 - **Fix:** key IPv6 limits by /64 (`netip.PrefixFrom(ip,64).Masked().Addr()`) in `check`, `AuthFailed` and the connection counter. When a table is full, evict expired entries first before giving up.
 
 ### M-6 Response cache can fill Redis, which also holds sessions and rate limits
-- **Status: Deferred. Needs a decision: Redis `maxmemory` is Docker config (out of scope for this pass) and a per-route cap on cached variants changes cache behavior.**
+- **Status: Fixed in the Docker setup. Redis has a memory limit (`REDIS_MAXMEMORY`) and drops what expires soonest, so cached answers go before sessions. If you run your own Redis, set `maxmemory` and `volatile-ttl` there.**
 - **Where:** `cache/cache.go:204-217` (every distinct query string stores up to 1 MB), `docker-compose.yml:19-26` (Redis has no `maxmemory`).
 - **Problem:** a key holder on a cached route can request unique query strings until Redis runs out of memory; sessions, key cache and rate-limit state share that instance.
 - **Fix (app side):** limit the number of distinct cached variants per route (counter key with TTL) or cap cached query length. **Fix (ops):** set `maxmemory` and `volatile-lru` in the Redis container. The compose change is Docker config; I propose **Deferred** unless you want it.
@@ -96,7 +96,7 @@ All paths are under `backend/` unless noted. Line numbers are for this commit.
 - **Fix:** shut the servers down in parallel, and end SSE handlers on shutdown (`BaseContext` cancelled at shutdown, or `Server.RegisterOnShutdown` closing a channel the stream selects on).
 
 ### M-8 Signup reveals whether an email or workspace exists
-- **Status: Deferred. Needs a product decision (generic signup response vs. email verification). H-1 now rate-limits the endpoint, which limits bulk enumeration.**
+- **Status: Partly fixed. With `SIGNUPS=first` or `closed` nobody can probe once signups are closed. With `open` it remains. Needs a product decision (generic signup response vs. email verification). H-1 now rate-limits the endpoint, which limits bulk enumeration.**
 - **Where:** `api/auth.go:71` (409 "email or workspace_slug already taken").
 - **Problem:** combined with H-1 (no throttling) this lets anyone enumerate registered emails. Login itself is constant-time and uniform (good).
 - **Fix:** accept that slugs are public, but do not reveal email existence: return the same generic 409 only for slug conflicts and, for an email conflict, a generic response (or require email verification). At minimum rate-limit it (H-1). Needs a product decision.

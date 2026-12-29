@@ -12,7 +12,7 @@ import (
 )
 
 const countActiveKeysByRoute = `-- name: CountActiveKeysByRoute :one
-SELECT COUNT(*)::bigint FROM api_keys WHERE route_id = $1 AND NOT is_revoked
+SELECT COUNT(*)::bigint FROM api_keys WHERE route_id = $1 AND NOT is_revoked AND (expires_at IS NULL OR expires_at > NOW())
 `
 
 func (q *Queries) CountActiveKeysByRoute(ctx context.Context, routeID pgtype.UUID) (int64, error) {
@@ -23,18 +23,19 @@ func (q *Queries) CountActiveKeysByRoute(ctx context.Context, routeID pgtype.UUI
 }
 
 const createAPIKey = `-- name: CreateAPIKey :one
-INSERT INTO api_keys (user_id, route_id, name, key_prefix, key_hash, rate_limit_rpm)
-VALUES ($1, $2, $3, $4, $5, $6)
-RETURNING id, user_id, route_id, name, key_prefix, key_hash, rate_limit_rpm, is_revoked, last_used_at, created_at
+INSERT INTO api_keys (user_id, route_id, name, key_prefix, key_hash, rate_limit_rpm, expires_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7)
+RETURNING id, user_id, route_id, name, key_prefix, key_hash, rate_limit_rpm, is_revoked, last_used_at, created_at, expires_at
 `
 
 type CreateAPIKeyParams struct {
-	UserID       pgtype.UUID `json:"user_id"`
-	RouteID      pgtype.UUID `json:"route_id"`
-	Name         string      `json:"name"`
-	KeyPrefix    string      `json:"key_prefix"`
-	KeyHash      string      `json:"key_hash"`
-	RateLimitRpm pgtype.Int4 `json:"rate_limit_rpm"`
+	UserID       pgtype.UUID        `json:"user_id"`
+	RouteID      pgtype.UUID        `json:"route_id"`
+	Name         string             `json:"name"`
+	KeyPrefix    string             `json:"key_prefix"`
+	KeyHash      string             `json:"key_hash"`
+	RateLimitRpm pgtype.Int4        `json:"rate_limit_rpm"`
+	ExpiresAt    pgtype.Timestamptz `json:"expires_at"`
 }
 
 func (q *Queries) CreateAPIKey(ctx context.Context, arg CreateAPIKeyParams) (ApiKey, error) {
@@ -45,6 +46,7 @@ func (q *Queries) CreateAPIKey(ctx context.Context, arg CreateAPIKeyParams) (Api
 		arg.KeyPrefix,
 		arg.KeyHash,
 		arg.RateLimitRpm,
+		arg.ExpiresAt,
 	)
 	var i ApiKey
 	err := row.Scan(
@@ -58,12 +60,13 @@ func (q *Queries) CreateAPIKey(ctx context.Context, arg CreateAPIKeyParams) (Api
 		&i.IsRevoked,
 		&i.LastUsedAt,
 		&i.CreatedAt,
+		&i.ExpiresAt,
 	)
 	return i, err
 }
 
 const getAPIKeyByHash = `-- name: GetAPIKeyByHash :one
-SELECT id, user_id, route_id, name, key_prefix, key_hash, rate_limit_rpm, is_revoked, last_used_at, created_at FROM api_keys WHERE key_hash = $1
+SELECT id, user_id, route_id, name, key_prefix, key_hash, rate_limit_rpm, is_revoked, last_used_at, created_at, expires_at FROM api_keys WHERE key_hash = $1
 `
 
 func (q *Queries) GetAPIKeyByHash(ctx context.Context, keyHash string) (ApiKey, error) {
@@ -80,12 +83,13 @@ func (q *Queries) GetAPIKeyByHash(ctx context.Context, keyHash string) (ApiKey, 
 		&i.IsRevoked,
 		&i.LastUsedAt,
 		&i.CreatedAt,
+		&i.ExpiresAt,
 	)
 	return i, err
 }
 
 const listAPIKeysByRoute = `-- name: ListAPIKeysByRoute :many
-SELECT id, user_id, route_id, name, key_prefix, key_hash, rate_limit_rpm, is_revoked, last_used_at, created_at FROM api_keys WHERE route_id = $1 AND user_id = $2 ORDER BY created_at, id
+SELECT id, user_id, route_id, name, key_prefix, key_hash, rate_limit_rpm, is_revoked, last_used_at, created_at, expires_at FROM api_keys WHERE route_id = $1 AND user_id = $2 ORDER BY created_at, id
 `
 
 type ListAPIKeysByRouteParams struct {
@@ -113,6 +117,7 @@ func (q *Queries) ListAPIKeysByRoute(ctx context.Context, arg ListAPIKeysByRoute
 			&i.IsRevoked,
 			&i.LastUsedAt,
 			&i.CreatedAt,
+			&i.ExpiresAt,
 		); err != nil {
 			return nil, err
 		}
@@ -125,7 +130,7 @@ func (q *Queries) ListAPIKeysByRoute(ctx context.Context, arg ListAPIKeysByRoute
 }
 
 const revokeAPIKey = `-- name: RevokeAPIKey :one
-UPDATE api_keys SET is_revoked = TRUE WHERE id = $1 AND user_id = $2 RETURNING id, user_id, route_id, name, key_prefix, key_hash, rate_limit_rpm, is_revoked, last_used_at, created_at
+UPDATE api_keys SET is_revoked = TRUE WHERE id = $1 AND user_id = $2 RETURNING id, user_id, route_id, name, key_prefix, key_hash, rate_limit_rpm, is_revoked, last_used_at, created_at, expires_at
 `
 
 type RevokeAPIKeyParams struct {
@@ -147,6 +152,39 @@ func (q *Queries) RevokeAPIKey(ctx context.Context, arg RevokeAPIKeyParams) (Api
 		&i.IsRevoked,
 		&i.LastUsedAt,
 		&i.CreatedAt,
+		&i.ExpiresAt,
+	)
+	return i, err
+}
+
+const setAPIKeyExpiry = `-- name: SetAPIKeyExpiry :one
+UPDATE api_keys SET expires_at = $3
+WHERE id = $1 AND user_id = $2 AND NOT is_revoked AND (expires_at IS NULL OR expires_at > NOW())
+RETURNING id, user_id, route_id, name, key_prefix, key_hash, rate_limit_rpm, is_revoked, last_used_at, created_at, expires_at
+`
+
+type SetAPIKeyExpiryParams struct {
+	ID        pgtype.UUID        `json:"id"`
+	UserID    pgtype.UUID        `json:"user_id"`
+	ExpiresAt pgtype.Timestamptz `json:"expires_at"`
+}
+
+// Only for keys that still work: a revoked or expired key can't be brought back.
+func (q *Queries) SetAPIKeyExpiry(ctx context.Context, arg SetAPIKeyExpiryParams) (ApiKey, error) {
+	row := q.db.QueryRow(ctx, setAPIKeyExpiry, arg.ID, arg.UserID, arg.ExpiresAt)
+	var i ApiKey
+	err := row.Scan(
+		&i.ID,
+		&i.UserID,
+		&i.RouteID,
+		&i.Name,
+		&i.KeyPrefix,
+		&i.KeyHash,
+		&i.RateLimitRpm,
+		&i.IsRevoked,
+		&i.LastUsedAt,
+		&i.CreatedAt,
+		&i.ExpiresAt,
 	)
 	return i, err
 }

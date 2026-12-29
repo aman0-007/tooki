@@ -3,9 +3,10 @@ import { Link, useNavigate } from 'react-router-dom'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Eye, EyeOff, Moon, Sun } from 'lucide-react'
 import { api, ApiError } from '../api/client'
+import { waitText } from '../lib/format'
 import { useTitle } from '../lib/title'
 import Logo, { Bird } from '../components/Bird'
-import { Button, ErrorState, Field, Input, useTheme } from '../components/ui'
+import { Button, buttonClass, ErrorState, Field, Input, useTheme } from '../components/ui'
 
 const slugRe = /^[a-z0-9][a-z0-9-]{1,30}[a-z0-9]$/
 const emailRe = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
@@ -28,14 +29,14 @@ function friendly(err: ApiError, signup: boolean) {
   if (!signup && err.status === 401) return 'That email and password do not match. Check both and try again.'
   if (signup && err.status === 409) return `${err.message}. Pick another workspace slug or log in instead.`
   if (err.status === 429) {
-    const s = err.retryAfter ?? 60
-    return `Too many attempts. Try again in ${s < 90 ? `${s} second${s === 1 ? '' : 's'}` : `${Math.ceil(s / 60)} minutes`}.`
+    return `Too many attempts. Try again in ${waitText(err.retryAfter)}.`
   }
   return err.message
 }
 
-export default function Auth({ mode }: { mode: 'login' | 'signup' }) {
+export default function Auth({ mode, signupOpen }: { mode: 'login' | 'signup'; signupOpen: boolean }) {
   const signup = mode === 'signup'
+  const closed = signup && !signupOpen
   useTitle(signup ? 'Create a workspace' : 'Log in')
   const nav = useNavigate()
   const qc = useQueryClient()
@@ -58,6 +59,7 @@ export default function Auth({ mode }: { mode: 'login' | 'signup' }) {
         : api.login({ email: email.trim(), password }),
     onSuccess: (user) => {
       qc.setQueryData(['me'], user)
+      qc.invalidateQueries({ queryKey: ['auth-config'] }) // the first signup may close the door behind it
       nav(signup ? '/app/getting-started' : '/app', { replace: true })
     },
   })
@@ -83,9 +85,15 @@ export default function Auth({ mode }: { mode: 'login' | 'signup' }) {
       </header>
       <main className="m-auto w-full max-w-md py-8">
         <div className="on-ink flex justify-center rounded-t-[224px] bg-ink pt-10">
-          <Bird key={String(m.failureCount)} mood={mood} crest={m.error ? 1 : signup ? 0.8 : 0.35} className="h-40 translate-y-3 sm:h-44" />
+          <Bird key={String(m.failureCount)} mood={mood} crest={m.error ? 1 : closed ? 0.1 : signup ? 0.8 : 0.35} className="h-40 translate-y-3 sm:h-44" />
         </div>
-        <form onSubmit={submit} noValidate className="relative space-y-5 rounded-lg bg-surface p-6 sm:p-8">
+        {closed ? (
+          <div className="relative rounded-lg bg-surface p-6 text-center sm:p-8">
+            <h1 className="font-display text-3xl">Signups are closed</h1>
+            <p className="mt-3 text-muted">This gateway takes no new workspaces. Whoever runs it can open signups again.</p>
+            <Link to="/login" className={buttonClass('primary', 'lg', 'mt-6 w-full')}>Log in</Link>
+          </div>
+        ) : <form onSubmit={submit} noValidate className="relative space-y-5 rounded-lg bg-surface p-6 sm:p-8">
           <div>
             <h1 className="font-display text-3xl">{signup ? 'Create your workspace' : 'Who is it?'}</h1>
             <p className="mt-2 text-muted">{signup ? 'It holds your doors, keys and logs.' : 'Log in to your workspace.'}</p>
@@ -110,11 +118,11 @@ export default function Auth({ mode }: { mode: 'login' | 'signup' }) {
             )}
           </Field>
           <Button type="submit" size="lg" className="w-full" loading={m.isPending}>{m.isPending ? (signup ? 'Creating workspace…' : 'Logging in…') : signup ? 'Create workspace' : 'Log in'}</Button>
-          <p className="text-center text-muted">
+          {(signup || signupOpen) && <p className="text-center text-muted">
             {signup ? 'Already have a workspace? ' : 'New here? '}
             <Link className="font-semibold text-accent-text underline" to={signup ? '/login' : '/signup'}>{signup ? 'Log in' : 'Create a workspace'}</Link>
-          </p>
-        </form>
+          </p>}
+        </form>}
       </main>
     </div>
   )

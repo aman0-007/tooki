@@ -10,6 +10,11 @@ export function useNow(ms = 15_000) {
   return now
 }
 
+/** How long a 429 asks you to wait. */
+export function waitText(s = 60) {
+  return s < 90 ? `${s} second${s === 1 ? '' : 's'}` : `${Math.ceil(s / 60)} minutes`
+}
+
 export function relTime(iso: string | null | undefined, now = Date.now()) {
   if (!iso) return 'Never'
   const s = Math.max(0, Math.round((now - new Date(iso).getTime()) / 1000))

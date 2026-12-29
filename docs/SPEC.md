@@ -68,6 +68,7 @@ CREATE TABLE users (
     email          TEXT UNIQUE NOT NULL,
     workspace_slug TEXT UNIQUE NOT NULL, -- reserved words (api, admin, login) rejected
     password_hash  TEXT NOT NULL,        -- argon2id
+    session_epoch  INT NOT NULL DEFAULT 0, -- goes up with a new password; older sessions end
     created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 ```
@@ -107,6 +108,7 @@ CREATE TABLE api_keys (
     rate_limit_rpm INT CHECK (rate_limit_rpm > 0), -- NULL = use route default
     is_revoked     BOOLEAN NOT NULL DEFAULT FALSE,
     last_used_at   TIMESTAMPTZ,                    -- updated in batches
+    expires_at     TIMESTAMPTZ,                    -- NULL = never
     created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     -- a key can only belong to a route owned by the same user
     FOREIGN KEY (route_id, user_id) REFERENCES routes(id, user_id) ON DELETE CASCADE

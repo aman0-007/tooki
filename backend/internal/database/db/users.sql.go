@@ -11,10 +11,37 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+const changePassword = `-- name: ChangePassword :one
+UPDATE users SET password_hash = $1, session_epoch = session_epoch + 1
+WHERE id = $2 AND password_hash = $3
+RETURNING id, email, workspace_slug, password_hash, created_at, session_epoch
+`
+
+type ChangePasswordParams struct {
+	NewHash string      `json:"new_hash"`
+	ID      pgtype.UUID `json:"id"`
+	OldHash string      `json:"old_hash"`
+}
+
+// Matching the old hash makes two changes at once safe: the second finds no row.
+func (q *Queries) ChangePassword(ctx context.Context, arg ChangePasswordParams) (User, error) {
+	row := q.db.QueryRow(ctx, changePassword, arg.NewHash, arg.ID, arg.OldHash)
+	var i User
+	err := row.Scan(
+		&i.ID,
+		&i.Email,
+		&i.WorkspaceSlug,
+		&i.PasswordHash,
+		&i.CreatedAt,
+		&i.SessionEpoch,
+	)
+	return i, err
+}
+
 const createUser = `-- name: CreateUser :one
 INSERT INTO users (email, workspace_slug, password_hash)
 VALUES ($1, $2, $3)
-RETURNING id, email, workspace_slug, password_hash, created_at
+RETURNING id, email, workspace_slug, password_hash, created_at, session_epoch
 `
 
 type CreateUserParams struct {
@@ -32,12 +59,24 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		&i.WorkspaceSlug,
 		&i.PasswordHash,
 		&i.CreatedAt,
+		&i.SessionEpoch,
 	)
 	return i, err
 }
 
+const getSessionEpoch = `-- name: GetSessionEpoch :one
+SELECT session_epoch FROM users WHERE id = $1
+`
+
+func (q *Queries) GetSessionEpoch(ctx context.Context, id pgtype.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, getSessionEpoch, id)
+	var session_epoch int32
+	err := row.Scan(&session_epoch)
+	return session_epoch, err
+}
+
 const getUserByEmail = `-- name: GetUserByEmail :one
-SELECT id, email, workspace_slug, password_hash, created_at FROM users WHERE email = $1
+SELECT id, email, workspace_slug, password_hash, created_at, session_epoch FROM users WHERE email = $1
 `
 
 func (q *Queries) GetUserByEmail(ctx context.Context, email string) (User, error) {
@@ -49,12 +88,13 @@ func (q *Queries) GetUserByEmail(ctx context.Context, email string) (User, error
 		&i.WorkspaceSlug,
 		&i.PasswordHash,
 		&i.CreatedAt,
+		&i.SessionEpoch,
 	)
 	return i, err
 }
 
 const getUserByID = `-- name: GetUserByID :one
-SELECT id, email, workspace_slug, password_hash, created_at FROM users WHERE id = $1
+SELECT id, email, workspace_slug, password_hash, created_at, session_epoch FROM users WHERE id = $1
 `
 
 func (q *Queries) GetUserByID(ctx context.Context, id pgtype.UUID) (User, error) {
@@ -66,6 +106,28 @@ func (q *Queries) GetUserByID(ctx context.Context, id pgtype.UUID) (User, error)
 		&i.WorkspaceSlug,
 		&i.PasswordHash,
 		&i.CreatedAt,
+		&i.SessionEpoch,
 	)
 	return i, err
+}
+
+const lockSignups = `-- name: LockSignups :exec
+SELECT pg_advisory_xact_lock(7316201)
+`
+
+// One signup at a time, until the transaction ends. The number is arbitrary.
+func (q *Queries) LockSignups(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, lockSignups)
+	return err
+}
+
+const usersExist = `-- name: UsersExist :one
+SELECT EXISTS (SELECT 1 FROM users)
+`
+
+func (q *Queries) UsersExist(ctx context.Context) (bool, error) {
+	row := q.db.QueryRow(ctx, usersExist)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
 }

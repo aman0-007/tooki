@@ -21,6 +21,7 @@ type ApiKey struct {
 	IsRevoked    bool               `json:"is_revoked"`
 	LastUsedAt   pgtype.Timestamptz `json:"last_used_at"`
 	CreatedAt    pgtype.Timestamptz `json:"created_at"`
+	ExpiresAt    pgtype.Timestamptz `json:"expires_at"`
 }
 
 type RequestLog struct {
@@ -67,4 +68,5 @@ type User struct {
 	WorkspaceSlug string             `json:"workspace_slug"`
 	PasswordHash  string             `json:"password_hash"`
 	CreatedAt     pgtype.Timestamptz `json:"created_at"`
+	SessionEpoch  int32              `json:"session_epoch"`
 }

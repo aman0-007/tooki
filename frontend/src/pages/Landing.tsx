@@ -102,10 +102,10 @@ const Section = ({ id, title, lead, children }: { id: string; title: string; lea
 /** Set on the public website, which has no gateway behind it: nothing to log in to, so links go to the repository. */
 export type Site = { repo: string; start: string; api: string; preview: ReactNode }
 
-export default function Landing({ site }: { site?: Site }) {
+export default function Landing({ site, signupOpen = true }: { site?: Site; signupOpen?: boolean }) {
   const docs = site?.api ?? DOCS_URL
   const github = site?.repo ?? GITHUB_URL
-  const start = (label: string, cls: string) => site ? <a href={site.start} className={cls}>{label}</a> : <Link to="/signup" className={cls}>{label}</Link>
+  const start = (label: string, cls: string) => site ? <a href={site.start} className={cls}>{label}</a> : <Link to={signupOpen ? '/signup' : '/login'} className={cls}>{signupOpen ? label : 'Go to your doors'}</Link>
   useTitle('')
   const { dark, toggle } = useTheme()
   return (

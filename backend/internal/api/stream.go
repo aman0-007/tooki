@@ -50,9 +50,9 @@ func (s *Server) logStream(w http.ResponseWriter, r *http.Request) {
 		case <-maxAge.C:
 			return
 		case <-hb.C:
-			// End the stream once the session is gone (logout, expiry). A Redis
+			// End the stream once the session is gone (logout, expiry, new password). A Redis
 			// error is not proof of that, so only a definite "no session" ends it.
-			if _, err := s.sess.get(r.Context(), r); err == errNoSession {
+			if _, err := s.session(r); err == errNoSession {
 				return
 			}
 			if _, err := fmt.Fprint(w, ": ping\n\n"); err != nil || rc.Flush() != nil {
