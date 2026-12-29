@@ -2,12 +2,14 @@ import { lazy, Suspense, useEffect, type ReactNode } from 'react'
 import { BrowserRouter, Link, Navigate, Route, Routes, useNavigate } from 'react-router-dom'
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query'
 import { api, ApiError, setUnauthorizedHandler } from './api/client'
+import { useTitle } from './lib/title'
 import { buttonClass, ErrorState, Skeleton, ToastProvider } from './components/ui'
-import Logo from './components/Logo'
+import Logo, { Doorway } from './components/Bird'
+import { ErrorBoundary } from './components/ErrorBoundary'
 import Landing from './pages/Landing'
 import Auth from './pages/Auth'
 
-// Dashboard code (and recharts, used only by Overview) is split out so the landing page stays small.
+// Dashboard code is split out so the landing page stays small.
 const Layout = lazy(() => import('./components/Layout'))
 const Overview = lazy(() => import('./pages/Overview'))
 const RoutesPage = lazy(() => import('./pages/Routes'))
@@ -33,9 +35,10 @@ function Protected() {
   if (me.error) {
     if ((me.error as ApiError).status === 401) return <Navigate to="/login" replace />
     return (
-      <div className="p-6">
+      <main className="mx-auto max-w-xl p-6">
+        <h1 className="sr-only">Could not load your workspace</h1>
         <ErrorState message={me.error.message} onRetry={() => me.refetch()} />
-      </div>
+      </main>
     )
   }
   return (
@@ -53,16 +56,17 @@ function PublicOnly({ children }: { children: ReactNode }) {
 }
 
 function NotFound({ embedded }: { embedded?: boolean }) {
+  useTitle('Not found')
   const Wrap = embedded ? 'div' : 'main'
   return (
-    <Wrap className={embedded ? 'flex flex-col' : 'flex min-h-dvh flex-col p-6 sm:p-10'}>
-      {!embedded && <Link to="/" aria-label="GateWayX home" className="self-start"><Logo size={22} /></Link>}
-      <div className={embedded ? 'max-w-lg py-10' : 'my-auto max-w-lg py-16'}>
-        <p className="eyebrow">404 / Not found</p>
-        <h1 className="font-display mt-3 text-4xl font-medium sm:text-5xl">Nothing behind this door.</h1>
-        <p className="mt-4 text-muted">The page you asked for does not exist or has moved. Check the address, or go back to somewhere familiar.</p>
-        <div className="mt-8 flex flex-wrap gap-3">
-          <Link to="/app" className={buttonClass('primary')}>Open the dashboard</Link>
+    <Wrap className={embedded ? '' : 'flex min-h-dvh flex-col p-4 sm:p-6'}>
+      {!embedded && <Link to="/" aria-label="Tooki home" className="self-start rounded-md"><Logo size={40} /></Link>}
+      <div className="m-auto max-w-lg py-12 text-center">
+        <Doorway crest={0.1} className="mx-auto h-52 w-52" />
+        <h1 className="font-display mt-8 text-4xl sm:text-5xl">Nothing behind this door</h1>
+        <p className="mt-4 text-muted">This page does not exist, or it has moved.</p>
+        <div className="mt-7 flex flex-wrap justify-center gap-3">
+          <Link to="/app" className={buttonClass('primary')}>Go to the lookout</Link>
           <Link to="/" className={buttonClass('secondary')}>Home page</Link>
         </div>
       </div>
@@ -109,7 +113,7 @@ export default function App() {
     <QueryClientProvider client={queryClient}>
       <ToastProvider>
         <BrowserRouter>
-          <Shell />
+          <ErrorBoundary><Shell /></ErrorBoundary>
         </BrowserRouter>
       </ToastProvider>
     </QueryClientProvider>

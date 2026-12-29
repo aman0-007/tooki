@@ -1,27 +1,27 @@
-import { useRef, type HTMLAttributes, type KeyboardEvent, type ReactNode, type TdHTMLAttributes, type ThHTMLAttributes } from 'react'
+import { useId, type HTMLAttributes, type ReactNode, type TdHTMLAttributes, type ThHTMLAttributes } from 'react'
 import { cx } from './cx'
 
 export function Card({ className, ...p }: HTMLAttributes<HTMLDivElement>) {
-  return <div {...p} className={cx('rounded-md border border-border bg-surface', className)} />
+  return <div {...p} className={cx('rounded-lg bg-surface', className)} />
 }
 
 export function CardHeader({ title, subtitle, actions }: { title: string; subtitle?: string; actions?: ReactNode }) {
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-4 py-3">
+    <div className="flex flex-wrap items-start justify-between gap-3 px-5 pt-5 sm:px-7 sm:pt-6">
       <div className="min-w-0">
-        <h2 className="text-sm font-semibold text-fg">{title}</h2>
-        {subtitle && <p className="text-xs text-muted">{subtitle}</p>}
+        <h2 className="font-display text-xl text-fg">{title}</h2>
+        {subtitle && <p className="mt-1.5 text-sm text-muted">{subtitle}</p>}
       </div>
       {actions}
     </div>
   )
 }
 
-/** Scrolls horizontally inside its own box so the page never does. */
+/** Scrolls sideways inside its own box so the page never does. */
 export function Table({ children, caption }: { children: ReactNode; caption?: string }) {
   return (
     <div className="overflow-x-auto">
-      <table className="w-full text-left text-sm">
+      <table className="w-full text-left text-[15px]">
         {caption && <caption className="sr-only">{caption}</caption>}
         {children}
       </table>
@@ -29,59 +29,34 @@ export function Table({ children, caption }: { children: ReactNode; caption?: st
   )
 }
 export const Th = ({ className, ...p }: ThHTMLAttributes<HTMLTableCellElement>) => (
-  <th scope="col" {...p} className={cx('border-b border-border px-4 py-2.5 font-mono text-[11px] font-medium tracking-wider text-muted uppercase', className)} />
+  <th scope="col" {...p} className={cx('border-b border-border px-4 py-3 text-[13px] font-semibold whitespace-nowrap text-muted first:pl-7 last:pr-7', className)} />
 )
 export const Td = ({ className, ...p }: TdHTMLAttributes<HTMLTableCellElement>) => (
-  <td {...p} className={cx('border-b border-border px-4 py-3 align-middle', className)} />
+  <td {...p} className={cx('border-b border-border px-4 py-3 align-middle first:pl-7 last:pr-7 [tr:last-child>&]:border-0', className)} />
 )
 
-/** Segmented control (e.g. time range). Arrow keys move between options. */
-export function Tabs<T extends string | number>({ value, onChange, items, label }: { value: T; onChange: (v: T) => void; items: { value: T; label: string }[]; label: string }) {
-  const ref = useRef<HTMLDivElement>(null)
-  function key(e: KeyboardEvent) {
-    if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
-    const i = items.findIndex((x) => x.value === value)
-    const n = items[(i + (e.key === 'ArrowRight' ? 1 : -1) + items.length) % items.length]
-    onChange(n.value)
-    requestAnimationFrame(() => ref.current?.querySelector<HTMLElement>('[aria-selected=true]')?.focus())
-  }
+/** One choice out of a few (time range, filter). Native radios, so keyboard use comes for free. */
+export function Segmented<T extends string>({ value, onChange, items, label }: { value: T; onChange: (v: T) => void; items: { value: T; label: string }[]; label: string }) {
+  const name = useId()
   return (
-    <div ref={ref} role="tablist" aria-label={label} onKeyDown={key} className="inline-flex rounded-md border border-border bg-surface p-0.5">
+    <fieldset className="inline-flex max-w-full gap-0.5 overflow-x-auto rounded-full bg-surface p-1">
+      <legend className="sr-only">{label}</legend>
       {items.map((i) => (
-        <button
-          key={String(i.value)}
-          role="tab"
-          type="button"
-          aria-selected={i.value === value}
-          tabIndex={i.value === value ? 0 : -1}
-          onClick={() => onChange(i.value)}
-          className={cx(
-            'min-h-10 rounded px-3 text-sm font-medium transition-colors duration-150 sm:min-h-8',
-            i.value === value ? 'bg-primary text-primary-fg' : 'text-muted hover:text-fg',
-          )}
-        >
+        <label key={i.value} className={cx('relative inline-flex min-h-10 min-w-12 cursor-pointer items-center justify-center rounded-full px-4 text-sm font-semibold whitespace-nowrap transition-colors duration-150 has-focus-visible:outline-3 has-focus-visible:outline-accent',
+          i.value === value ? 'bg-primary text-primary-fg' : 'text-muted hover:text-fg')}>
+          <input type="radio" name={name} checked={i.value === value} onChange={() => onChange(i.value)} className="absolute inset-0 cursor-pointer appearance-none rounded-full outline-none" />
           {i.label}
-        </button>
+        </label>
       ))}
-    </div>
+    </fieldset>
   )
 }
 
-/** Underlined tab bar for navigation tabs (each item renders its own link or button). */
+/** Pill bar for navigation between sections of one page. */
 export function TabBar({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <nav aria-label={label} className="-mx-4 overflow-x-auto border-b border-border px-4 sm:mx-0 sm:px-0">
-      <div className="flex gap-5">{children}</div>
+    <nav aria-label={label} className="-mx-4 overflow-x-auto px-4 py-1 sm:mx-0 sm:px-0">
+      <div className="inline-flex gap-1 rounded-full bg-surface p-1">{children}</div>
     </nav>
-  )
-}
-/** Stat figure with a mono label and tabular numbers. */
-export function Stat({ label, value, hint, tone }: { label: string; value: ReactNode; hint?: ReactNode; tone?: 'danger' | 'warning' | 'success' }) {
-  return (
-    <div className="rounded-md border border-border bg-surface px-4 py-3.5">
-      <p className="font-mono text-[11px] tracking-wider text-muted uppercase">{label}</p>
-      <p className={cx('num mt-1.5 text-2xl font-medium text-fg', tone === 'danger' && 'text-danger', tone === 'warning' && 'text-warning', tone === 'success' && 'text-success')}>{value}</p>
-      {hint && <p className="mt-0.5 text-xs text-muted">{hint}</p>}
-    </div>
   )
 }

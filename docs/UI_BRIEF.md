@@ -4,13 +4,13 @@
 - B1 Row: mono path chip, truncated target + copy, status and breaker badges, cache/limit tags, row menu, links to detail
 - B1 Create/edit modals with helper text; keep the one-time upstream secret dialog and warning
 - B2 /app/routes/:id with nested URL tabs (overview, keys, logs, test); back button works
-- B2 Header: path chip, gateway URL + copy (VITE_GATEWAY_URL, default http://localhost:18080), pause/resume switch, breaker badge, edit, delete (danger confirm)
+- B2 Header: path chip, gateway URL + copy (VITE_GATEWAY_URL, default http://localhost:8080), pause/resume switch, breaker badge, edit, delete (danger confirm)
 - B2 Overview tab: settings summary, stat cards, traffic chart, latency percentiles via stats endpoints with route_id, labelled "estimated"
 - B2 Keys tab: prefix mono, last used, custom limit, revoked badge; create with one-time key dialog; revoke confirm
 - B2 Logs tab: recent logs at max limit filtered client-side by route; SSE filtered too; note when older requests are hidden
 - B2 Logs tab: status chips, method badges, request ID, relative times, pause/resume, connection indicator
 - B2 Test tab: method select, path prefilled, headers editor, JSON body, API key input (password + show/hide, hint to Keys tab)
-- B2 Test tab: Vite proxy /gw -> http://127.0.0.1:18080 (strip /gw); base from VITE_TEST_PROXY_BASE (default /gw); document in .env.example
+- B2 Test tab: Vite proxy /gw -> http://127.0.0.1:8080 (strip /gw); base from VITE_TEST_PROXY_BASE (default /gw); document in .env.example
 - B2 Test tab: refuse paths outside this route's slug + prefix
 - B2 Test tab: key only in component state, sent as X-API-Key, never persisted or logged, cleared on unmount
 - B2 Test tab: status badge, elapsed, size, headers (highlight X-Cache, X-RateLimit-*, Retry-After, X-Request-Id)

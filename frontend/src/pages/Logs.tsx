@@ -1,30 +1,29 @@
 import { useEffect } from 'react'
-import { markLogsSeen } from '../lib/onboarding'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router-dom'
 import { api } from '../api/client'
-import { LogList, ReconnectBanner, StreamControls } from '../components/LogList'
-import { buttonClass, Card, CardHeader, EmptyState, ErrorState, PageHeader, Skeleton } from '../components/ui'
+import { LogStream } from '../components/LogList'
+import { buttonClass, Card, CardHeader, ErrorState, PageHeader, Skeleton } from '../components/ui'
 import { useLogStream } from '../lib/logs'
+import { markLogsSeen } from '../lib/onboarding'
+import { useTitle } from '../lib/title'
 
 function TopIps() {
-  const q = useQuery({ queryKey: ['top-ips'], queryFn: () => api.topLimitedIps('24h'), refetchInterval: 10_000 })
+  const q = useQuery({ queryKey: ['top-ips'], queryFn: () => api.topLimitedIps('24h'), refetchInterval: 30_000 })
   return (
     <Card>
-      <CardHeader title="Rate-limited IPs" subtitle="Clients that got the most 429s in the last 24 hours (from sampled logs)" />
-      <div className="p-4">
-        {q.isPending ? (
-          <div className="space-y-2" role="status" aria-label="Loading"><Skeleton className="h-5" /><Skeleton className="h-5" /></div>
-        ) : q.error ? (
+      <CardHeader title="Knocking too often" subtitle="The addresses that got the most 429s in the last 24 hours." />
+      <div className="p-5 pt-4 sm:px-7 sm:pb-6">
+        {q.isPending ? <Skeleton className="h-12 !bg-surface-2" /> : q.error ? (
           <ErrorState message={q.error.message} onRetry={() => q.refetch()} compact />
         ) : !q.data?.ips?.length ? (
-          <p className="text-sm text-muted">No client has been rate limited in the last 24 hours.</p>
+          <p className="text-muted">Nobody. Everyone is keeping to their limit.</p>
         ) : (
-          <ol className="grid gap-x-8 sm:grid-cols-2">
+          <ol className="grid gap-x-10 sm:grid-cols-2">
             {q.data.ips.map((i) => (
-              <li key={i.ip} className="flex min-h-9 items-center justify-between gap-2 border-b border-border text-sm">
-                <span className="truncate font-mono text-xs">{i.ip}</span>
-                <span className="num font-mono text-xs text-muted">{i.count?.toLocaleString()} × 429</span>
+              <li key={i.ip} className="flex min-h-10 items-center justify-between gap-3">
+                <span className="truncate font-mono text-sm">{i.ip}</span>
+                <span className="num text-muted">{i.count?.toLocaleString()} times</span>
               </li>
             ))}
           </ol>
@@ -35,25 +34,16 @@ function TopIps() {
 }
 
 export default function LogsPage() {
-  const { rows, conn, paused, setPaused, initial } = useLogStream()
-  const any = rows.length > 0
+  useTitle('Live log')
+  const stream = useLogStream()
+  const any = stream.rows.length > 0
   useEffect(() => {
     if (any) markLogsSeen()
   }, [any])
   return (
     <div className="space-y-5">
-      <PageHeader eyebrow="Live logs" title="Requests, as they happen" subtitle="Every request through your routes, newest first. Query strings are never logged."
-        actions={<StreamControls conn={conn} paused={paused} onToggle={() => setPaused(!paused)} />} />
-      {conn === 'reconnecting' && <ReconnectBanner />}
-      {initial.isPending ? (
-        <div className="space-y-2" role="status" aria-label="Loading logs">{Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-10" />)}</div>
-      ) : initial.error ? (
-        <ErrorState message={initial.error.message} onRetry={() => initial.refetch()} />
-      ) : rows.length === 0 ? (
-        <EmptyState title="No requests yet. Send one from a route's Test tab and it appears here." action={<Link to="/app/routes" className={buttonClass('secondary')}>Open routes</Link>} />
-      ) : (
-        <LogList rows={rows} />
-      )}
+      <PageHeader title="Live log" subtitle="Every request to your doors, as it happens. Query strings are never kept." />
+      <LogStream stream={stream} empty={{ title: 'Quiet so far.', action: <Link to="/app/routes" className={buttonClass('secondary')}>Go to your doors</Link> }} />
       <TopIps />
     </div>
   )

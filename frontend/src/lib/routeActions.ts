@@ -11,7 +11,7 @@ export function useRouteActions(onDeleted?: (r: Route) => void) {
     onSuccess: (_d, r) => {
       qc.invalidateQueries({ queryKey: ['routes'] })
       qc.invalidateQueries({ queryKey: ['overview'] })
-      toast(r.is_active ? `Paused ${r.path_prefix}. It now answers 404.` : `Resumed ${r.path_prefix}`)
+      toast(r.is_active ? `Shut ${r.path_prefix}. Callers now get 404.` : `Opened ${r.path_prefix}`)
     },
     onError: (e) => toast(e.message, 'error'),
   })

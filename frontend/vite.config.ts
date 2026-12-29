@@ -21,7 +21,7 @@ export default defineConfig({
       // Cookies never cross: the dashboard session must not reach the gateway or an upstream,
       // and an upstream must not set cookies on the dashboard origin.
       '/gw': {
-        target: process.env.GW_PROXY_TARGET || 'http://127.0.0.1:18080',
+        target: process.env.GW_PROXY_TARGET || 'http://127.0.0.1:8080',
         rewrite: (p) => p.replace(/^\/gw/, '') || '/',
         configure: (proxy) => {
           proxy.on('proxyReq', (req) => req.removeHeader('cookie'))

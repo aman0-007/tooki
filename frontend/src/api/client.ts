@@ -21,9 +21,12 @@ export type LoginRequest = components['schemas']['LoginRequest']
 
 export class ApiError extends Error {
   status: number
-  constructor(status: number, message: string) {
+  /** Seconds from Retry-After, when the server sent one. */
+  retryAfter?: number
+  constructor(status: number, message: string, retryAfter?: number) {
     super(message)
     this.status = status
+    this.retryAfter = retryAfter
   }
 }
 
@@ -49,7 +52,8 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
   if (!res.ok) {
     // Login/signup return 401/409 as ordinary form errors; only other 401s mean the session ended.
     if (res.status === 401 && !path.startsWith('/api/auth/login')) onUnauthorized()
-    throw new ApiError(res.status, data?.error ?? `Request failed (${res.status})`)
+    const wait = Number(res.headers.get('Retry-After'))
+    throw new ApiError(res.status, data?.error ?? `Request failed (${res.status})`, wait > 0 ? wait : undefined)
   }
   return data as T
 }
@@ -71,6 +75,7 @@ export const api = {
     request<StatsTraffic>('GET', `/api/stats/traffic?range=${r}${routeId ? `&route_id=${encodeURIComponent(routeId)}` : ''}`),
   latency: (r: Range) => request<StatsLatency>('GET', `/api/stats/latency?range=${r}`),
   topLimitedIps: (r: Range) => request<TopLimitedIPs>('GET', `/api/stats/top-limited-ips?range=${r}`),
-  recentLogs: (limit: number) => request<{ logs: LogEvent[] }>('GET', `/api/logs/recent?limit=${limit}`),
+  recentLogs: (limit: number, routeId?: string) =>
+    request<{ logs: LogEvent[] }>('GET', `/api/logs/recent?limit=${limit}${routeId ? `&route_id=${encodeURIComponent(routeId)}` : ''}`),
   revokeKey: (id: string) => request<ApiKey>('DELETE', `/api/keys/${id}`),
 }

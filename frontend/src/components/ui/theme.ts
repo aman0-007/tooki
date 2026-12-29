@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { storage } from '../../lib/storage'
 
 /** Only the theme choice is persisted ('light' | 'dark'); with no choice, follow the OS. */
 export function useTheme() {
@@ -6,7 +7,7 @@ export function useTheme() {
   useEffect(() => {
     const mq = matchMedia('(prefers-color-scheme: dark)')
     const on = () => {
-      if (localStorage.getItem('theme')) return
+      if (storage.get('theme')) return
       document.documentElement.classList.toggle('dark', mq.matches)
       setDark(mq.matches)
     }
@@ -16,7 +17,7 @@ export function useTheme() {
   const toggle = useCallback(() => {
     const next = !document.documentElement.classList.contains('dark')
     document.documentElement.classList.toggle('dark', next)
-    localStorage.setItem('theme', next ? 'dark' : 'light')
+    storage.set('theme', next ? 'dark' : 'light')
     setDark(next)
   }, [])
   return { dark, toggle }

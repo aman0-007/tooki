@@ -1,5 +1,6 @@
-export const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] as const
+export const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'] as const
 export type Method = (typeof METHODS)[number]
+export const sendsBody = (m: Method) => m !== 'GET' && m !== 'HEAD'
 export const MAX_BODY_BYTES = 100 * 1024
 
 /**
@@ -44,7 +45,8 @@ const q = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`
 
 /** curl command for the request. The key is always shown as YOUR_API_KEY. */
 export function buildCurl({ method, url, headers, body }: { method: string; url: string; headers: { name: string; value: string }[]; body: string }) {
-  const parts = [`curl -i${method === 'GET' ? '' : ` -X ${method}`} ${q(url)}`, `-H ${q('X-API-Key: YOUR_API_KEY')}`]
+  const flag = method === 'GET' ? '-i' : method === 'HEAD' ? '-I' : `-i -X ${method}`
+  const parts = [`curl ${flag} ${q(url)}`, `-H ${q('X-API-Key: YOUR_API_KEY')}`]
   for (const h of headers) parts.push(`-H ${q(`${h.name.trim()}: ${h.value}`)}`)
   if (body.trim()) {
     if (!headers.some((h) => h.name.trim().toLowerCase() === 'content-type')) parts.push(`-H ${q('Content-Type: application/json')}`)
@@ -53,8 +55,16 @@ export function buildCurl({ method, url, headers, body }: { method: string; url:
   return parts.join(' \\\n  ')
 }
 
+/** JSON with a number JavaScript cannot hold exactly: re-printing it would change the value. */
+function losesDigits(text: string) {
+  const bare = text.replace(/"(?:[^"\\]|\\.)*"/g, '""')
+  const nums: string[] = bare.match(/-?\d[\d.eE+-]*/g) ?? []
+  return nums.some((n) => (/[.eE]/.test(n) ? n.replace(/\D/g, '').length > 15 : !Number.isSafeInteger(Number(n))))
+}
+
+/** Indents JSON for reading. Anything it cannot show faithfully is returned as received. */
 export function prettyBody(text: string, contentType: string | null, truncated: boolean) {
-  if (truncated || !contentType?.includes('json')) return text
+  if (truncated || !contentType?.includes('json') || losesDigits(text)) return text
   try {
     return JSON.stringify(JSON.parse(text), null, 2)
   } catch {
@@ -73,6 +83,7 @@ export function hintFor(status: number, headers: [string, string][]): string | n
       const ra = h('retry-after')
       return `Rate limited: this key or client sent too many requests.${ra ? ` Retry after ${ra} second${ra === '1' ? '' : 's'}.` : ''}`
     }
+    case 413: return 'The request body is larger than the gateway accepts.'
     case 502: return 'The gateway could not get a valid answer from your backend. Check the target URL and that the backend is up.'
     case 503: return 'The gateway refused the request: the route is at its concurrency limit, the circuit breaker is open after repeated backend failures, or the gateway lost its datastore. The body says which.'
     case 504: return 'Your backend did not answer within the route timeout.'

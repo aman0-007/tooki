@@ -33,7 +33,7 @@ function CreateKey({ route, onClose, onSecret }: { route: Route; onClose: () => 
   function submit(e: FormEvent) {
     e.preventDefault()
     const er: typeof err = {}
-    if (!name.trim() || name.length > 100) er.name = 'Give the key a name, up to 100 characters.'
+    if (!name.trim() || name.trim().length > 100) er.name = 'Give the key a name, up to 100 characters.'
     if (rpm.trim()) {
       const n = Number(rpm)
       if (!Number.isInteger(n) || n < 1 || n > 1000000) er.rpm = 'Use a whole number from 1 to 1,000,000, or leave it empty.'
@@ -42,13 +42,13 @@ function CreateKey({ route, onClose, onSecret }: { route: Route; onClose: () => 
     if (!Object.keys(er).length) create.mutate()
   }
   return (
-    <Modal title="New API key" description={`For ${route.path_prefix}. The full key is shown once, right after you create it.`} onClose={onClose}>
+    <Modal title="New API key" description={<>For <span className="font-mono text-fg">{route.path_prefix}</span>. You see the full key once, right after you create it.</>} onClose={onClose}>
       <form onSubmit={submit} noValidate className="space-y-4">
         {create.error && <ErrorState message={create.error.message} compact />}
         <Field label="Name" error={err.name} hint="Who or what uses this key, such as a customer or an app.">
           {(p) => <Input {...p} invalid={p.invalid} data-autofocus value={name} onChange={(e) => setName(e.target.value)} placeholder="Acme mobile app" />}
         </Field>
-        <Field label="Custom rate limit (requests per minute)" error={err.rpm} hint={`Optional. Leave empty to use the route's ${route.rate_limit_rpm}/min.`}>
+        <Field label="Requests per minute" error={err.rpm} hint={`Optional. Leave empty to use the door's ${route.rate_limit_rpm}/min.`}>
           {(p) => <Input {...p} invalid={p.invalid} inputMode="numeric" className="num" value={rpm} onChange={(e) => setRpm(e.target.value)} />}
         </Field>
         <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-end">
@@ -60,7 +60,7 @@ function CreateKey({ route, onClose, onSecret }: { route: Route; onClose: () => 
   )
 }
 
-const KeyStatus = ({ k }: { k: ApiKey }) => (k.is_revoked ? <Badge tone="danger" dot>Revoked</Badge> : <Badge tone="success" dot>Active</Badge>)
+const KeyStatus = ({ k }: { k: ApiKey }) => (k.is_revoked ? <Badge tone="neutral" dot>Revoked</Badge> : <Badge tone="success" dot>Active</Badge>)
 
 /** Key list, create (one-time raw key dialog) and revoke for one route. */
 export function KeyManager({ route }: { route: Route }) {
@@ -80,34 +80,34 @@ export function KeyManager({ route }: { route: Route }) {
       toast(`Revoked "${k.name}"`)
     },
   })
-  const limit = (k: ApiKey) => (k.rate_limit_rpm ? `${k.rate_limit_rpm}/min` : `${route.rate_limit_rpm}/min (route)`)
+  const limit = (k: ApiKey) => (k.rate_limit_rpm ? `${k.rate_limit_rpm}/min` : `${route.rate_limit_rpm}/min (door)`)
   const revokeBtn = (k: ApiKey) =>
     !k.is_revoked && (
-      <Button variant="secondary" size="sm" icon={<Ban className="size-3.5" strokeWidth={1.5} aria-hidden />} aria-label={`Revoke ${k.name}`} className="!text-danger" onClick={() => { revoke.reset(); setRevoking(k) }}>
+      <Button variant="secondary" size="sm" icon={<Ban className="size-4" aria-hidden />} aria-label={`Revoke ${k.name}`} className="!text-danger" onClick={() => { revoke.reset(); setRevoking(k) }}>
         Revoke
       </Button>
     )
-  const newBtn = <Button icon={<Plus className="size-4" strokeWidth={1.5} aria-hidden />} onClick={() => setCreating(true)}>New key</Button>
+  const newBtn = <Button icon={<Plus className="size-4" aria-hidden />} onClick={() => setCreating(true)}>New key</Button>
 
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-muted">Clients send a key in the <code className="font-mono text-fg">X-API-Key</code> header. Only its prefix is kept.</p>
+        <p className="text-muted">Callers send a key in the <code className="font-mono text-sm text-fg">X-API-Key</code> header. We keep a hash and the first few characters, never the key.</p>
         {!!keys.data?.length && newBtn}
       </div>
       {keys.isPending && <div className="space-y-2" role="status" aria-label="Loading keys">{[0, 1].map((i) => <Skeleton key={i} className="h-14" />)}</div>}
       {keys.error && <ErrorState message={keys.error.message} onRetry={() => keys.refetch()} />}
-      {keys.data?.length === 0 && <EmptyState title="No keys for this route yet. Create one to let a client call it." action={newBtn} />}
+      {keys.data?.length === 0 && <EmptyState title="Nobody holds a key to this door yet." hint="Create one for each customer or app, so you can take back just that one." action={newBtn} />}
       {!!keys.data?.length && (
         <>
-          <Card className="hidden md:block">
+          <Card className="hidden py-2 md:block">
             <Table caption={`API keys for ${route.path_prefix}`}>
               <thead><tr><Th>Name</Th><Th>Key</Th><Th>Last used</Th><Th>Limit</Th><Th>Status</Th><Th><span className="sr-only">Actions</span></Th></tr></thead>
               <tbody>
                 {keys.data.map((k) => (
                   <tr key={k.id} className={k.is_revoked ? 'text-muted' : ''}>
                     <Td className="font-medium">{k.name}</Td>
-                    <Td><code className="rounded-sm border border-border bg-surface-2 px-1.5 py-0.5 font-mono text-xs">{k.key_prefix}…</code></Td>
+                    <Td><code className="rounded-sm bg-surface-2 px-2 py-1 font-mono text-[13px]">{k.key_prefix}…</code></Td>
                     <Td className="text-muted" title={k.last_used_at ? new Date(k.last_used_at).toLocaleString() : undefined}>{relTime(k.last_used_at, now)}</Td>
                     <Td className="num text-muted">{limit(k)}</Td>
                     <Td><KeyStatus k={k} /></Td>
@@ -120,15 +120,15 @@ export function KeyManager({ route }: { route: Route }) {
           <ul className="space-y-3 md:hidden">
             {keys.data.map((k) => (
               <li key={k.id}>
-                <Card className="p-4">
+                <Card className="p-5">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <div className={k.is_revoked ? 'truncate font-medium text-muted' : 'truncate font-medium'}>{k.name}</div>
-                      <code className="font-mono text-xs text-muted">{k.key_prefix}…</code>
+                      <code className="font-mono text-[13px] text-muted">{k.key_prefix}…</code>
                     </div>
                     <KeyStatus k={k} />
                   </div>
-                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-xs text-muted">
+                  <div className="mt-3 flex flex-wrap items-center justify-between gap-2 text-sm text-muted">
                     <span>Last used {relTime(k.last_used_at, now)} · <span className="num">{limit(k)}</span></span>
                     {revokeBtn(k)}
                   </div>

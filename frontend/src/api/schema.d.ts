@@ -93,6 +93,24 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                /** @description Too many attempts from this IP, or too many failed logins for this email; see Retry-After */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Server busy (password hashing capacity) or dependency down */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
             };
         };
         delete?: never;
@@ -143,6 +161,24 @@ export interface paths {
                     };
                 };
                 403: components["responses"]["Forbidden"];
+                /** @description Too many attempts from this IP, or too many failed logins for this email; see Retry-After */
+                429: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description Server busy (password hashing capacity) or dependency down */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
             };
         };
         delete?: never;
@@ -178,6 +214,15 @@ export interface paths {
                     content?: never;
                 };
                 403: components["responses"]["Forbidden"];
+                /** @description Cookie cleared but the server-side session could not be deleted (Redis down); retry */
+                503: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
             };
         };
         delete?: never;
@@ -286,7 +331,7 @@ export interface paths {
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
-                /** @description path_prefix already used by this user */
+                /** @description path_prefix already used by this user, or the workspace has 200 routes */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -449,7 +494,7 @@ export interface paths {
         put?: never;
         /**
          * Create an API key for a route
-         * @description The raw key (`gwx_live_...`) is returned once, in `key`. Only its SHA-256 hash and a short prefix are stored.
+         * @description The raw key (`tki_live_...`) is returned once, in `key`. Only its SHA-256 hash and a short prefix are stored.
          */
         post: {
             parameters: {
@@ -480,6 +525,15 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["NotFound"];
+                /** @description The route already has 100 active keys */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
             };
         };
         delete?: never;
@@ -596,7 +650,7 @@ export interface paths {
         };
         /**
          * Request counts over time, by status class
-         * @description Buckets are 1 minute for 1h, 15 minutes for 24h and 1 hour for 7d. Empty buckets are omitted.
+         * @description Buckets are 1 minute for 1h, 15 minutes for 24h and 1 hour for 7d. Empty buckets are omitted; fill them from `since` in steps of `step_seconds`.
          */
         get: {
             parameters: {
@@ -734,6 +788,8 @@ export interface paths {
             parameters: {
                 query?: {
                     limit?: number;
+                    /** @description Limit to one of the user's routes. */
+                    route_id?: string;
                 };
                 header?: never;
                 path?: never;
@@ -754,6 +810,7 @@ export interface paths {
                 };
                 400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
+                404: components["responses"]["NotFound"];
             };
         };
         put?: never;
@@ -901,7 +958,7 @@ export interface components {
             /** Format: uuid */
             route_id?: string;
             name?: string;
-            /** @example gwx_live_AbC */
+            /** @example tki_live_AbC */
             key_prefix?: string;
             rate_limit_rpm?: number | null;
             is_revoked?: boolean;
@@ -942,10 +999,20 @@ export interface components {
             limited_429?: number;
             /** Format: int64 */
             err_5xx?: number;
+            /**
+             * Format: int64
+             * @description Everything else: 3xx, 404 and other 4xx, and 499 (the client left before the answer).
+             */
+            other?: number;
         };
         StatsTraffic: {
             range?: string;
             step_seconds?: number;
+            /**
+             * Format: date-time
+             * @description Start of the first bucket.
+             */
+            since?: string;
             points?: components["schemas"]["TrafficPoint"][];
         };
         RouteLatency: {
@@ -978,10 +1045,13 @@ export interface components {
             method?: string;
             /** @description No query string. */
             path?: string;
+            /** @description 499 means the client disconnected before the answer. */
             status?: number;
             latency_ms?: number;
             cache_hit?: boolean;
             client_ip?: string;
+            /** @description Matched route; empty if the route was since deleted. */
+            route_id?: string;
             /** @description Matched route prefix; empty if the route was since deleted. */
             path_prefix?: string;
             request_id?: string;

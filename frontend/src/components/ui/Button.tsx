@@ -6,7 +6,7 @@ export type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   variant?: ButtonVariant
   loading?: boolean
   icon?: ReactNode
-  size?: 'md' | 'sm' | 'icon'
+  size?: 'md' | 'sm' | 'lg' | 'icon'
 }
 
 export function Button({ variant = 'primary', size = 'md', loading, icon, className, children, disabled, ...p }: ButtonProps) {

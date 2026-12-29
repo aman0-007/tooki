@@ -1,127 +1,92 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
-import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { api, type Range } from '../api/client'
-import { TrafficChart, TrafficTotals } from '../components/charts'
+import { CrestReading, LatencyRow, TrafficChart } from '../components/charts'
 import { OnboardingCard } from '../components/Onboarding'
-import { PathChip } from '../components/RouteForm'
-import { Badge, Card, CardHeader, EmptyState, ErrorState, PageHeader, Skeleton, Stat, Table, Tabs, Td, Th } from '../components/ui'
-import { axis, legend, tooltipStyle } from '../lib/chart'
+import { buttonClass, Card, CardHeader, ErrorState, PageHeader, Segmented, Skeleton, Table, Td, Th, cx } from '../components/ui'
+import { niceMax, sumTraffic } from '../lib/chart'
+import { RANGES, statsQuery } from '../lib/stats'
+import { useTitle } from '../lib/title'
 
-const RANGES: { value: Range; label: string }[] = [
-  { value: '1h', label: '1h' },
-  { value: '24h', label: '24h' },
-  { value: '7d', label: '7d' },
-]
-const POLL = 10_000
 const pct = (n: number) => `${(n * 100).toFixed(n > 0 && n < 0.001 ? 2 : 1)}%`
 
+function Tile({ label, value, to, className }: { label: string; value: string; to?: string; className?: string }) {
+  const body = <><span className="font-display block text-3xl sm:text-4xl">{value}</span><span className="mt-1.5 block font-semibold">{label}</span></>
+  const cls = cx('block rounded-lg p-5 text-[#3b0f1e] sm:p-6', className)
+  return to ? <Link to={to} className={cx(cls, 'transition-transform duration-150 hover:-translate-y-1')}>{body}</Link> : <div className={cls}>{body}</div>
+}
+
 export default function Overview() {
+  useTitle('Lookout')
   const [range, setRange] = useState<Range>('1h')
-  const opts = { refetchInterval: POLL, placeholderData: (p: unknown) => p } as const
-  const overview = useQuery({ queryKey: ['overview', range], queryFn: () => api.overview(range), ...opts })
-  const traffic = useQuery({ queryKey: ['traffic', range], queryFn: () => api.traffic(range), ...opts })
-  const latency = useQuery({ queryKey: ['latency', range], queryFn: () => api.latency(range), ...opts })
+  const overview = useQuery({ queryKey: ['overview', range], queryFn: () => api.overview(range), ...statsQuery })
+  const traffic = useQuery({ queryKey: ['traffic', range], queryFn: () => api.traffic(range), ...statsQuery })
+  const latency = useQuery({ queryKey: ['latency', range], queryFn: () => api.latency(range), ...statsQuery })
 
   const o = overview.data
-  const points = traffic.data?.points ?? []
-  const routes = latency.data?.routes ?? []
-  const errRate = o?.error_rate ?? 0
+  const totals = useMemo(() => sumTraffic(traffic.data?.points), [traffic.data])
+  const routes = useMemo(() => (latency.data?.routes ?? []).toSorted((a, b) => (b.p95_ms ?? 0) - (a.p95_ms ?? 0)), [latency.data])
+  const max = niceMax(Math.max(0, ...routes.map((r) => r.p99_ms ?? 0)))
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <OnboardingCard />
-      <PageHeader eyebrow="Overview" title="How your gateway is doing" subtitle="Traffic, errors and latency across all your routes. Refreshes every 10 seconds."
-        actions={<Tabs<Range> label="Time range" value={range} onChange={setRange} items={RANGES} />} />
+      <PageHeader title="Who’s at the door?" actions={<Segmented<Range> label="Time range" value={range} onChange={setRange} items={RANGES} />} />
+
+      {traffic.isPending ? <Skeleton className="h-64" /> : traffic.error ? <ErrorState message={traffic.error.message} onRetry={() => traffic.refetch()} /> : <CrestReading totals={totals} range={range} />}
 
       {overview.isPending ? (
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6" role="status" aria-label="Loading stats">
-          {Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-[92px]" />)}
-        </div>
+        <div className="grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-4" role="status" aria-label="Loading stats">{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-[118px]" />)}</div>
       ) : overview.error ? (
         <ErrorState message={overview.error.message} onRetry={() => overview.refetch()} />
-      ) : (
-        o && (
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-            <Stat label="Requests" value={(o.total_requests ?? 0).toLocaleString()} hint={`last ${range}`} />
-            <Stat label="Error rate" value={pct(errRate)} tone={errRate > 0.05 ? 'danger' : errRate > 0.01 ? 'warning' : undefined}
-              hint={errRate > 0.05 ? '5xx · high' : errRate > 0.01 ? '5xx · elevated' : '5xx · normal'} />
-            <Stat label="Cache hits" value={pct(o.cache_hit_ratio ?? 0)} hint="of all requests" />
-            <Stat label="Rate limited" value={(o.limited_429 ?? 0).toLocaleString()} hint="429 responses" tone={(o.limited_429 ?? 0) > 0 ? 'warning' : undefined} />
-            <Stat label="Active routes" value={String(o.active_routes ?? 0)} />
-            <Stat label="Active keys" value={String(o.active_keys ?? 0)} />
+      ) : o && (
+        <div className="grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-4">
+          <Tile className="tint-1" label="answered from cache" value={pct(o.cache_hit_ratio ?? 0)} />
+          <Tile className="tint-0" label="failed at the backend" value={pct(o.error_rate ?? 0)} />
+          <Tile className="tint-2" label={o.active_routes === 1 ? 'open door' : 'open doors'} value={(o.active_routes ?? 0).toLocaleString()} to="/app/routes" />
+          <Tile className="tint-3" label={o.active_keys === 1 ? 'key in use' : 'keys in use'} value={(o.active_keys ?? 0).toLocaleString()} to="/app/keys" />
+        </div>
+      )}
+
+      {!traffic.error && (
+        <Card>
+          <CardHeader title="Knocks over time" />
+          <div className="p-5 pt-4 sm:px-7 sm:pb-7">
+            {traffic.isPending ? <Skeleton className="h-60 !bg-surface-2" /> : totals.total === 0 ? (
+              <p className="py-8 text-muted">No requests in this range. New ones show up here within seconds. <Link to="/app/getting-started" className="font-semibold text-accent-text underline">Send your first one</Link></p>
+            ) : <TrafficChart data={traffic.data} range={range} totals={totals} />}
           </div>
-        )
+        </Card>
       )}
 
       <Card>
-        <CardHeader title="Requests by status" subtitle="Stacked per interval, by response class" />
-        <div className="space-y-4 p-4">
-          {traffic.isPending ? (
-            <Skeleton className="h-64 w-full" />
-          ) : traffic.error ? (
-            <ErrorState message={traffic.error.message} onRetry={() => traffic.refetch()} />
-          ) : points.length === 0 ? (
-            <EmptyState title="No traffic in this range yet. Requests appear here within seconds." action={<Link to="/app/getting-started" className="text-sm text-accent-text underline">See how to send one</Link>} />
+        <CardHeader title="How long callers wait" subtitle="Slowest door first. Half of the requests are faster than p50, 99 in 100 are faster than p99. Estimated from a histogram." />
+        <div className="pt-3 pb-3">
+          {latency.isPending ? <div className="px-7 pb-4"><Skeleton className="h-28 !bg-surface-2" /></div> : latency.error ? (
+            <div className="px-5 pb-4 sm:px-7"><ErrorState message={latency.error.message} onRetry={() => latency.refetch()} /></div>
+          ) : routes.length === 0 ? (
+            <p className="px-5 pb-4 text-muted sm:px-7">Times show up once a door has served requests in this range.</p>
           ) : (
-            <>
-              <TrafficChart points={points} range={range} />
-              <TrafficTotals points={points} />
-            </>
-          )}
-        </div>
-      </Card>
-
-      <Card>
-        <CardHeader title="Latency per route" subtitle="Interpolated from a histogram, so treat these as estimates." actions={<Badge tone="neutral">Estimated</Badge>} />
-        {latency.isPending ? (
-          <div className="p-4"><Skeleton className="h-40 w-full" /></div>
-        ) : latency.error ? (
-          <div className="p-4"><ErrorState message={latency.error.message} onRetry={() => latency.refetch()} /></div>
-        ) : routes.length === 0 ? (
-          <div className="p-4"><p className="text-sm text-muted">Percentiles appear once a route has served traffic in this range.</p></div>
-        ) : (
-          <>
-            <Table caption="Estimated latency percentiles per route">
+            <Table caption="Estimated latency per door">
               <thead>
-                <tr>
-                  <Th>Route</Th>
-                  <Th className="text-right">Requests</Th>
-                  <Th className="text-right">p50 est.</Th>
-                  <Th className="text-right">p95 est.</Th>
-                  <Th className="text-right">p99 est.</Th>
-                </tr>
+                <tr><Th>Door</Th><Th className="text-right">Requests</Th><Th className="hidden w-2/5 md:table-cell"><span className="flex justify-between"><span>0 ms</span><span className="num">{max.toLocaleString()} ms</span></span></Th><Th className="text-right">p50</Th><Th className="text-right">p95</Th><Th className="text-right">p99</Th></tr>
               </thead>
               <tbody>
                 {routes.map((r) => (
                   <tr key={r.route_id}>
-                    <Td><Link to={`/app/routes/${r.route_id}/overview`} className="hover:underline"><PathChip path={r.path_prefix ?? ''} /></Link></Td>
+                    <Td><Link to={`/app/routes/${r.route_id}/overview`} className="font-mono text-sm font-semibold hover:underline">{r.path_prefix}</Link></Td>
                     <Td className="num text-right">{r.requests?.toLocaleString()}</Td>
-                    <Td className="num text-right">{Math.round(r.p50_ms ?? 0)} ms</Td>
-                    <Td className="num text-right">{Math.round(r.p95_ms ?? 0)} ms</Td>
-                    <Td className="num text-right">{Math.round(r.p99_ms ?? 0)} ms</Td>
+                    <Td className="hidden md:table-cell"><LatencyRow r={r} max={max} /></Td>
+                    {[r.p50_ms, r.p95_ms, r.p99_ms].map((v, i) => <Td key={i} className="num text-right whitespace-nowrap">{Math.round(v ?? 0).toLocaleString()} ms</Td>)}
                   </tr>
                 ))}
               </tbody>
             </Table>
-            <div className="h-56 w-full p-4" role="img" aria-label="Bar chart of the estimated latency percentiles listed in the table above">
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={routes} margin={{ top: 4, right: 8, left: -12, bottom: 0 }}>
-                  <CartesianGrid vertical={false} stroke="var(--chart-grid)" />
-                  <XAxis dataKey="path_prefix" tick={axis} tickLine={false} axisLine={{ stroke: 'var(--border)' }} />
-                  <YAxis tick={axis} unit=" ms" tickLine={false} axisLine={false} />
-                  <Tooltip {...tooltipStyle} cursor={{ fill: 'var(--surface-2)' }} formatter={(v) => `${Math.round(Number(v))} ms`} />
-                  <Legend {...legend} />
-                  <Bar dataKey="p50_ms" name="p50 (est.)" fill="var(--chart-2)" radius={[2, 2, 0, 0]} isAnimationActive={false} />
-                  <Bar dataKey="p95_ms" name="p95 (est.)" fill="var(--chart-1)" radius={[2, 2, 0, 0]} isAnimationActive={false} />
-                  <Bar dataKey="p99_ms" name="p99 (est.)" fill="var(--chart-3)" radius={[2, 2, 0, 0]} isAnimationActive={false} />
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          </>
-        )}
+          )}
+        </div>
       </Card>
+      <p className="text-sm text-muted">Refreshes every 10 seconds. <Link to="/app/logs" className={buttonClass('ghost', 'sm')}>Watch requests live</Link></p>
     </div>
   )
 }

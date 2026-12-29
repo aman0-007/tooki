@@ -23,26 +23,26 @@ export function CodeBlock({ variants, title, className, copyLabel = 'Copy' }: { 
   }
 
   return (
-    <div className={cx('overflow-hidden rounded-md border border-border bg-surface', className)}>
-      <div className="flex min-h-11 items-center justify-between gap-2 border-b border-border pr-1.5 pl-3">
+    <div className={cx('on-ink overflow-hidden rounded-lg bg-ink text-on-ink', className)}>
+      <div className="flex min-h-13 items-center justify-between gap-2 pt-1.5 pr-2 pl-5">
         {tabs ? (
           <div ref={list} role="tablist" aria-label="Code language" onKeyDown={key} className="flex gap-4 self-stretch">
             {variants.map((v, n) => (
               <button key={v.label} role="tab" type="button" id={`${id}-t${n}`} aria-selected={n === i} aria-controls={`${id}-p`} tabIndex={n === i ? 0 : -1}
                 onClick={() => setI(n)}
-                className={cx('relative font-mono text-xs transition-colors duration-150',
-                  n === i ? 'text-fg after:absolute after:inset-x-0 after:bottom-0 after:h-0.5 after:bg-accent' : 'text-muted hover:text-fg')}>
+                className={cx('relative min-h-10 cursor-pointer font-mono text-[13px] font-medium transition-colors duration-150',
+                  n === i ? 'text-sun' : 'text-on-ink-muted hover:text-on-ink')}>
                 {v.label}
               </button>
             ))}
           </div>
         ) : (
-          <span className="font-mono text-xs text-muted">{title ?? cur.label}</span>
+          <span className="font-mono text-[13px] text-on-ink-muted">{title ?? cur.label}</span>
         )}
-        <CopyButton text={cur.code} label={copyLabel} variant="ghost" />
+        <CopyButton text={cur.code} label={copyLabel} variant="ink" />
       </div>
       <pre id={`${id}-p`} role={tabs ? 'tabpanel' : undefined} aria-labelledby={tabs ? `${id}-t${i}` : undefined} tabIndex={0}
-        className="overflow-x-auto p-4 font-mono text-[12.5px] leading-relaxed text-fg">
+        className="overflow-x-auto px-5 pt-1 pb-5 font-mono text-[13px] leading-relaxed">
         <code>{cur.code}</code>
       </pre>
     </div>

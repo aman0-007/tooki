@@ -1,94 +1,88 @@
-import { lazy, Suspense, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Link, NavLink, Navigate, useNavigate, useParams } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { ArrowLeft, Pencil, Trash2 } from 'lucide-react'
-import { api } from '../api/client'
+import { api, type Route } from '../api/client'
 import { gatewayUrl } from '../components/gateway'
 import { KeyManager } from '../components/KeyManager'
-import { BreakerBadge, PathChip, RouteForm } from '../components/RouteForm'
-import { RouteLogs } from '../components/RouteLogs'
+import { LogStream } from '../components/LogList'
+import { DoorBadge, RouteForm } from '../components/RouteForm'
+import { RouteOverview } from '../components/RouteOverview'
 import { TestPanel } from '../components/TestPanel'
-import {
-  Button, buttonClass, ConfirmDialog, CopyButton, EmptyState, ErrorState, Skeleton, Switch, TabBar, tabLinkClass,
-} from '../components/ui'
+import { Button, buttonClass, ConfirmDialog, CopyButton, EmptyState, ErrorState, Skeleton, Switch, TabBar, tabLinkClass } from '../components/ui'
+import { doorState } from '../lib/door'
+import { useLogStream } from '../lib/logs'
+import { markLogsSeen } from '../lib/onboarding'
 import { useRouteActions } from '../lib/routeActions'
-
-const RouteOverview = lazy(() => import('../components/RouteOverview'))
+import { useTitle } from '../lib/title'
 
 const tabs = [
   { to: 'overview', label: 'Overview' },
   { to: 'keys', label: 'Keys' },
-  { to: 'logs', label: 'Logs' },
-  { to: 'test', label: 'Test' },
+  { to: 'logs', label: 'Log' },
+  { to: 'test', label: 'Try it' },
 ] as const
+
+function RouteLogs({ route }: { route: Route }) {
+  const stream = useLogStream(route.id)
+  const any = stream.rows.length > 0
+  useEffect(() => {
+    if (any) markLogsSeen()
+  }, [any])
+  return <LogStream stream={stream} empty={{ title: 'Nobody has knocked here yet.', action: <Link to={`/app/routes/${route.id}/test`} className={buttonClass('secondary')}>Try it yourself</Link> }} />
+}
 
 export default function RouteDetail() {
   const { id, tab } = useParams()
   const nav = useNavigate()
   const me = useQuery({ queryKey: ['me'], queryFn: api.me })
-  const routes = useQuery({ queryKey: ['routes'], queryFn: api.listRoutes })
+  const routes = useQuery({ queryKey: ['routes'], queryFn: api.listRoutes, refetchInterval: 15_000 })
   const [editing, setEditing] = useState(false)
   const [deleting, setDeleting] = useState(false)
   const { toggle, del } = useRouteActions(() => nav('/app/routes', { replace: true }))
-
-  if (tab && !tabs.some((t) => t.to === tab)) return <Navigate to="../overview" replace relative="path" />
   const route = routes.data?.find((r) => r.id === id)
+  useTitle(route ? `${route.path_prefix} · ${tabs.find((t) => t.to === tab)?.label ?? ''}` : 'Door')
+
+  if (tab && !tabs.some((t) => t.to === tab)) return <Navigate to={`/app/routes/${id}/overview`} replace />
   const slug = me.data?.workspace_slug ?? ''
   const url = route ? gatewayUrl(slug, route.path_prefix) : ''
+  const state = route && doorState(route)
 
   return (
     <div>
-      <Link to="/app/routes" className="mb-3 inline-flex min-h-10 items-center gap-1.5 text-sm text-muted hover:text-fg">
-        <ArrowLeft className="size-4" strokeWidth={1.5} aria-hidden /> All routes
-      </Link>
-      {routes.isPending && <div className="space-y-3" role="status" aria-label="Loading route"><Skeleton className="h-10 w-64" /><Skeleton className="h-24 w-full" /></div>}
-      {routes.error && <ErrorState message={routes.error.message} onRetry={() => routes.refetch()} />}
-      {routes.data && !route && (
-        <EmptyState title="This route does not exist, or it was deleted." action={<Link className={buttonClass('secondary')} to="/app/routes">Back to routes</Link>} />
-      )}
-      {route && (
+      <Link to="/app/routes" className={buttonClass('ghost', 'sm', '-ml-3.5')}><ArrowLeft className="size-4" aria-hidden /> All doors</Link>
+      {routes.isPending && <div className="mt-3 space-y-3" role="status" aria-label="Loading door"><Skeleton className="h-14 w-64" /><Skeleton className="h-64" /></div>}
+      {routes.error && !routes.data && <ErrorState message={routes.error.message} onRetry={() => routes.refetch()} />}
+      {routes.data && !route && <div className="mt-3"><EmptyState title="There is no door here. It may have been deleted." action={<Link className={buttonClass('secondary')} to="/app/routes">Back to doors</Link>} /></div>}
+      {route && state && (
         <>
-          <header className="mb-5 border-b border-border pb-5">
-            <div className="flex flex-wrap items-start justify-between gap-4">
-              <div className="min-w-0">
-                <p className="eyebrow mb-2">Route</p>
-                <h1 className="flex flex-wrap items-center gap-3">
-                  <PathChip path={route.path_prefix} className="!text-base" />
-                  <span className="sr-only">route</span>
-                </h1>
-                <div className="mt-3 flex min-w-0 items-center gap-1">
-                  <code className="min-w-0 truncate font-mono text-xs text-muted sm:text-[13px]" title={url}>{url}</code>
-                  <CopyButton text={url} iconOnly variant="ghost" label="Copy gateway URL" />
-                </div>
+          <header className="mt-2 mb-6 flex flex-wrap items-end justify-between gap-x-6 gap-y-4">
+            <div className="min-w-0">
+              <h1 className="font-mono text-3xl font-semibold break-all sm:text-[42px]">{route.path_prefix}</h1>
+              <div className="mt-3 flex min-w-0 items-center gap-2">
+                <DoorBadge route={route} />
+                <code className="min-w-0 truncate font-mono text-sm text-muted" title={url}>{url}</code>
+                <CopyButton text={url} iconOnly variant="ghost" label="Copy the address" />
               </div>
-              <div className="flex flex-wrap items-center gap-2">
-                <label className="inline-flex min-h-10 items-center gap-2.5 rounded-md border border-border px-3 text-sm">
-                  <Switch checked={route.is_active} disabled={toggle.isPending} onChange={() => toggle.mutate(route)} label={route.is_active ? 'Pause route' : 'Resume route'} />
-                  <span aria-hidden>{route.is_active ? 'Active' : 'Paused'}</span>
-                </label>
-                <BreakerBadge state={route.breaker_state} />
-                <Button variant="secondary" icon={<Pencil className="size-4" strokeWidth={1.5} aria-hidden />} onClick={() => setEditing(true)}>Edit</Button>
-                <Button variant="ghost" size="icon" aria-label="Delete route" className="hover:!text-danger" onClick={() => { del.reset(); setDeleting(true) }}>
-                  <Trash2 className="size-4" strokeWidth={1.5} />
-                </Button>
-              </div>
+              {state.word !== 'Open' && <p className="mt-1 text-muted">{state.hint}</p>}
             </div>
-            {!route.is_active && <p className="mt-4 text-sm text-warning">Paused: requests to this route get 404 until you resume it.</p>}
+            <div className="flex items-center gap-2">
+              <span className="mr-2 inline-flex items-center gap-2.5 font-semibold">
+                <Switch checked={route.is_active} disabled={toggle.isPending} onChange={() => toggle.mutate(route)} label="Door open" />
+                <span aria-hidden>{route.is_active ? 'Open' : 'Shut'}</span>
+              </span>
+              <Button variant="secondary" icon={<Pencil className="size-4" aria-hidden />} onClick={() => setEditing(true)}>Edit</Button>
+              <Button variant="ghost" size="icon" aria-label="Delete this door" className="hover:!text-danger" onClick={() => { del.reset(); setDeleting(true) }}><Trash2 className="size-5" /></Button>
+            </div>
           </header>
 
-          <TabBar label="Route sections">
-            {tabs.map((t) => (
-              <NavLink key={t.to} to={`/app/routes/${route.id}/${t.to}`} className={({ isActive }) => tabLinkClass(isActive)}>{t.label}</NavLink>
-            ))}
+          <TabBar label="Sections of this door">
+            {tabs.map((t) => <NavLink key={t.to} to={`/app/routes/${route.id}/${t.to}`} className={({ isActive }) => tabLinkClass(isActive)}>{t.label}</NavLink>)}
           </TabBar>
 
-          <div className="mt-6">
-            {tab === 'overview' && (
-              <Suspense fallback={<Skeleton className="h-64 w-full" />}>
-                <RouteOverview route={route} />
-              </Suspense>
-            )}
-            {tab === 'keys' && <KeyManager route={route} />}
+          <div className="mt-5">
+            {tab === 'overview' && <RouteOverview key={route.id} route={route} />}
+            {tab === 'keys' && <KeyManager key={route.id} route={route} />}
             {tab === 'logs' && <RouteLogs key={route.id} route={route} />}
             {tab === 'test' && slug && <TestPanel key={route.id} route={route} slug={slug} />}
           </div>
@@ -96,9 +90,9 @@ export default function RouteDetail() {
           {editing && <RouteForm route={route} slug={slug} onClose={() => setEditing(false)} />}
           {deleting && (
             <ConfirmDialog
-              title="Delete route"
-              message={`Delete ${route.path_prefix}? Its API keys stop working right away. This cannot be undone.`}
-              confirmLabel="Delete route"
+              title="Delete this door?"
+              message={`${route.path_prefix} and all its keys stop working right away. This cannot be undone.`}
+              confirmLabel="Delete door"
               busy={del.isPending}
               error={del.error?.message}
               onConfirm={() => del.mutate(route)}

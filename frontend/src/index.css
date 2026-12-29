@@ -1,119 +1,100 @@
 @import "tailwindcss";
-@import "@fontsource/ibm-plex-sans/latin-400.css";
-@import "@fontsource/ibm-plex-sans/latin-500.css";
-@import "@fontsource/ibm-plex-sans/latin-600.css";
-@import "@fontsource/ibm-plex-mono/latin-400.css";
-@import "@fontsource/ibm-plex-mono/latin-500.css";
 
-/* Fraunces variable, latin subset only (the package ships no latin-only stylesheet). */
-@font-face {
-  font-family: "Fraunces Variable";
-  font-style: normal;
-  font-display: swap;
-  font-weight: 100 900;
-  src: url("../node_modules/@fontsource-variable/fraunces/files/fraunces-latin-wght-normal.woff2") format("woff2-variations");
-  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
-}
+/* Latin subsets only: the packages' own stylesheets pull in every script. */
+@font-face { font-family: "Dela Gothic One"; font-display: swap; font-weight: 400; src: url("@fontsource/dela-gothic-one/files/dela-gothic-one-latin-400-normal.woff2") format("woff2"); }
+@font-face { font-family: "Hanken Grotesk Variable"; font-display: swap; font-weight: 100 900; src: url("@fontsource-variable/hanken-grotesk/files/hanken-grotesk-latin-wght-normal.woff2") format("woff2-variations"); }
+@font-face { font-family: "Spline Sans Mono Variable"; font-display: swap; font-weight: 300 700; src: url("@fontsource-variable/spline-sans-mono/files/spline-sans-mono-latin-wght-normal.woff2") format("woff2-variations"); }
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-/*
- * Neutral 60-30-10 palette with one green accent. See docs/DESIGN.md for rules and contrast notes.
- * --bg is the 60% base, --surface the 30% secondary, --accent the 10% accent (primary fill,
- * marks, rings, chart series 1). Links and accent text use --accent-text.
- */
+/* Plumage palette: salmon page, cream panels, aubergine ink, one yellow. See docs/DESIGN.md. */
 :root {
-  --bg: #f5f6f7;          /* base */
-  --surface: #ffffff;     /* secondary: cards, sidebar, header, modals */
-  --surface-2: #eef0f2;   /* hover, chips, skeletons */
-  --border: #e1e4e8;      /* decorative rules and card edges */
-  --border-strong: #7e8690; /* input outlines, >= 3:1 on bg, surface and surface-2 */
-  --fg: #16191d;
-  --fg-muted: #5b636e;
-  --fg-subtle: #5b636e;
+  --bg: #fde3da;
+  --surface: #fffaf7;
+  --surface-2: #fbece6;
+  --border: #f3d6cc;
+  --border-strong: #a4707a;
+  --fg: #3b0f1e;
+  --fg-muted: #74424f;
 
-  --accent: #2e7d52;
-  --accent-text: #226640;
-  --accent-soft: #e6f2eb;
-  --accent-soft-fg: #226640;
-  --accent-hover: #276b46;
-  --accent-fg: #ffffff;
+  --ink: #3b0f1e;         /* dark blocks: top bar, crest panel, code */
+  --ink-2: #552033;
+  --on-ink: #fff7f2;
+  --on-ink-muted: #e6bfc0;
+  --sun: #ffd034;
+  --accent: #9c1c4b;      /* rings, selected marks */
+  --accent-text: #9c1c4b;
 
-  --primary: #2e7d52;     /* accent-filled primary button */
-  --primary-hover: #276b46;
-  --primary-fg: #ffffff;
+  --primary: #3b0f1e;
+  --primary-hover: #5a1c31;
+  --primary-fg: #fff7f2;
 
-  --success: #24706b;     /* teal, kept apart from the accent green */
-  --success-soft: #e3f1ef;
-  --warning: #8a5a00;
-  --warning-soft: #f6ecd9;
-  --danger: #b0302f;
-  --danger-soft: #f7e4e3;
+  --success: #14695b;
+  --success-soft: #dcf1ea;
+  --warning: #7f4b00;
+  --warning-soft: #ffeebd;
+  --danger: #b3231f;
+  --danger-soft: #ffe0da;
   --danger-fg: #ffffff;
-  --info: #4a5868;
-  --info-soft: #e8ecf0;
+  --info: #5a3fae;
+  --info-soft: #ebe4ff;
 
-  --chart-1: #2e7d52;     /* primary series: accent */
-  --chart-2: #5b636e;
-  --chart-3: #b7801a;
-  --chart-4: #b0302f;
-  --chart-grid: #e9ecef;
+  --chart-1: #00856c;
+  --chart-2: #b87b00;
+  --chart-3: #8a4fd0;
+  --chart-4: #d1342f;
+  --chart-5: #9a7f86;
+  --chart-grid: #f3e0d9;
 
-  --scrim: rgb(22 25 29 / 0.45);
-  --shadow-sm: 0 0 #0000;
-  --shadow-md: 0 6px 20px -6px rgb(22 25 29 / 0.18);
-  --shadow-lg: 0 18px 40px -12px rgb(22 25 29 / 0.28);
+  --scrim: rgb(59 15 30 / 0.5);
+  --shadow-lg: 0 24px 60px -20px rgb(59 15 30 / 0.45);
   color-scheme: light;
 }
 
 .dark {
-  --bg: #121416;
-  --surface: #1b1e22;
-  --surface-2: #24282d;
-  --border: #2c3137;
-  --border-strong: #6b737d;
-  --fg: #e8eaed;
-  --fg-muted: #9ba3ae;
-  --fg-subtle: #9ba3ae;
+  --bg: #1b0710;
+  --surface: #2b0f1a;
+  --surface-2: #3c1826;
+  --border: #4a2130;
+  --border-strong: #96606e;
+  --fg: #fff1ea;
+  --fg-muted: #d6a9ad;
 
-  --accent: #4cb07a;
-  --accent-text: #6cc896;
-  --accent-soft: #1a2b22;
-  --accent-soft-fg: #6cc896;
-  --accent-hover: #5cc18a;
-  --accent-fg: #0e1a13;
+  --ink: #3f1525;
+  --ink-2: #5a2338;
+  --accent: #ffd034;
+  --accent-text: #ffab98;
 
-  --primary: #4cb07a;
-  --primary-hover: #5cc18a;
-  --primary-fg: #0e1a13;
+  --primary: #ffd034;
+  --primary-hover: #ffdd6b;
+  --primary-fg: #3b0f1e;
 
-  --success: #6fbfb8;
-  --success-soft: #172826;
-  --warning: #d9a845;
-  --warning-soft: #2b2415;
-  --danger: #e57373;
-  --danger-soft: #331d1d;
-  --danger-fg: #121416;
-  --info: #a3b0bf;
-  --info-soft: #22272d;
+  --success: #5cc9b4;
+  --success-soft: #123a37;
+  --warning: #ffd034;
+  --warning-soft: #44300a;
+  --danger: #ff8a7d;
+  --danger-soft: #561a1c;
+  --danger-fg: #2b0f1a;
+  --info: #bda6ff;
+  --info-soft: #33235c;
 
-  --chart-1: #4cb07a;
-  --chart-2: #9ba3ae;
-  --chart-3: #d9a845;
-  --chart-4: #e57373;
-  --chart-grid: #24282d;
+  --chart-1: #1fa78e;
+  --chart-2: #c98a12;
+  --chart-3: #9a78e8;
+  --chart-4: #e8564c;
+  --chart-5: #8d6c76;
+  --chart-grid: #401b29;
 
-  --scrim: rgb(8 9 10 / 0.6);
-  --shadow-sm: 0 0 #0000;
-  --shadow-md: 0 6px 20px -6px rgb(0 0 0 / 0.55);
-  --shadow-lg: 0 18px 40px -12px rgb(0 0 0 / 0.7);
+  --scrim: rgb(10 2 5 / 0.7);
+  --shadow-lg: 0 24px 60px -20px rgb(0 0 0 / 0.8);
   color-scheme: dark;
 }
 
 @theme inline {
-  --font-sans: "IBM Plex Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
-  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  --font-display: "Fraunces Variable", Georgia, "Times New Roman", serif;
+  --font-sans: "Hanken Grotesk Variable", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "Spline Sans Mono Variable", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --font-display: "Dela Gothic One", "Arial Black", Impact, sans-serif;
 
   --color-bg: var(--bg);
   --color-surface: var(--surface);
@@ -121,14 +102,13 @@
   --color-border: var(--border);
   --color-border-strong: var(--border-strong);
   --color-fg: var(--fg);
-  --color-muted: var(--fg-muted);
-  --color-subtle: var(--fg-subtle);
+  --color-ink: var(--ink);
+  --color-ink-2: var(--ink-2);
+  --color-on-ink: var(--on-ink);
+  --color-on-ink-muted: var(--on-ink-muted);
+  --color-sun: var(--sun);
   --color-accent: var(--accent);
   --color-accent-text: var(--accent-text);
-  --color-accent-hover: var(--accent-hover);
-  --color-accent-fg: var(--accent-fg);
-  --color-accent-soft: var(--accent-soft);
-  --color-accent-soft-fg: var(--accent-soft-fg);
   --color-primary: var(--primary);
   --color-primary-hover: var(--primary-hover);
   --color-primary-fg: var(--primary-fg);
@@ -142,56 +122,48 @@
   --color-info: var(--info);
   --color-info-soft: var(--info-soft);
   --color-scrim: var(--scrim);
+  --color-muted: var(--fg-muted);
 
-  --radius-xs: 4px;
-  --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius-lg: 6px;
-  --radius-xl: 8px;
-  --radius-2xl: 8px;
-
-  --shadow-sm: var(--shadow-sm);
-  --shadow-md: var(--shadow-md);
+  --radius-sm: 8px;
+  --radius-md: 14px;
+  --radius-lg: 28px;
   --shadow-lg: var(--shadow-lg);
 }
 
-html {
-  font-family: var(--font-sans);
-  -webkit-font-smoothing: antialiased;
-  text-rendering: optimizeLegibility;
-}
-body {
-  background: var(--bg);
-  color: var(--fg);
-  font-size: 14px;
-  line-height: 1.55;
-  overflow-x: hidden;
-}
-h1, h2, h3 { letter-spacing: -0.01em; }
-.font-display { font-variation-settings: "opsz" 72; letter-spacing: -0.02em; }
+html { font-family: var(--font-sans); -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
+body { background: var(--bg); color: var(--fg); font-size: 15px; line-height: 1.55; overflow-x: hidden; }
+.font-display { font-weight: 400; letter-spacing: -0.025em; line-height: 1.05; text-wrap: balance; }
 .num { font-variant-numeric: tabular-nums; }
 a { text-underline-offset: 3px; }
+::selection { background: var(--sun); color: #3b0f1e; }
 
-/* Small mono section label: "01 / How it works" */
-.eyebrow {
-  font-family: var(--font-mono);
-  font-size: 12px;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-  color: var(--fg-muted);
+@layer base {
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  .on-ink :focus-visible, .on-ink:focus-visible { outline-color: var(--sun); }
+  .door :focus-visible { outline-color: #3b0f1e; }
 }
 
-:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
+/* A door: arched top, flat foot. Tints are decoration only, state is always written on the plaque. */
+.door { border-radius: 50% 50% 28px 28px / 130px 130px 28px 28px; color: #3b0f1e; }
+.arch { border-radius: 224px 224px 28px 28px; }
+.tint-0 { background: #ffa694; }
+.tint-1 { background: #ffd034; }
+.tint-2 { background: #8edac9; }
+.tint-3 { background: #cdbcff; }
 
-@keyframes slide-in-left { from { transform: translateX(-100%); } to { transform: none; } }
-@keyframes sheet-up { from { transform: translateY(16px); opacity: 0; } to { transform: none; opacity: 1; } }
+/* The bird. --crest runs from 0 (folded) to 1 (raised). */
+.crest-feather { transform-box: view-box; transform-origin: 256px 262px; transition: transform 420ms cubic-bezier(0.34, 1.56, 0.64, 1); }
+.bird-lid { transform-box: fill-box; transform-origin: center; animation: blink 5.2s infinite; }
+.bird-hop { animation: hop 460ms ease-out; }
+.bird-shake { animation: shake 420ms ease-in-out; }
+
+@keyframes blink { 0%, 94%, 100% { transform: scaleY(1); } 97% { transform: scaleY(0.08); } }
+@keyframes hop { 0%, 100% { transform: none; } 40% { transform: translateY(-14px); } }
+@keyframes shake { 0%, 100% { transform: none; } 25% { transform: translateX(-9px) rotate(-3deg); } 60% { transform: translateX(8px) rotate(3deg); } }
+@keyframes sheet-up { from { transform: translateY(20px); opacity: 0; } to { transform: none; opacity: 1; } }
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes pulse-dot { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
-.anim-slide { animation: slide-in-left 180ms ease-out; }
-.anim-sheet { animation: sheet-up 180ms ease-out; }
+.anim-sheet { animation: sheet-up 220ms cubic-bezier(0.2, 0.9, 0.3, 1.1); }
 .anim-fade { animation: fade-in 150ms ease-out; }
 .anim-pulse-dot { animation: pulse-dot 1.6s ease-in-out infinite; }
 
