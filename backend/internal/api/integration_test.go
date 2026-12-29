@@ -21,22 +21,22 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
 
-	"gatewayx/internal/api"
-	"gatewayx/internal/database/db"
-	"gatewayx/internal/keycache"
-	"gatewayx/internal/logger"
-	"gatewayx/internal/logstream"
-	"gatewayx/internal/middleware"
-	"gatewayx/internal/proxy"
-	"gatewayx/internal/ratelimit"
-	"gatewayx/internal/resilience"
-	"gatewayx/internal/routecache"
-	"gatewayx/internal/secrets"
+	"tooki/internal/api"
+	"tooki/internal/database/db"
+	"tooki/internal/keycache"
+	"tooki/internal/logger"
+	"tooki/internal/logstream"
+	"tooki/internal/middleware"
+	"tooki/internal/proxy"
+	"tooki/internal/ratelimit"
+	"tooki/internal/resilience"
+	"tooki/internal/routecache"
+	"tooki/internal/secrets"
 )
 
 // Integration tests need real Postgres and Redis (a throwaway test database):
 //
-//	TEST_DATABASE_URL=postgres://...@localhost:5433/gatewayx_test?sslmode=disable
+//	TEST_DATABASE_URL=postgres://...@localhost:5433/tooki_test?sslmode=disable
 //	TEST_REDIS_URL=redis://localhost:6379/15
 type env struct {
 	control, data *httptest.Server
@@ -203,7 +203,7 @@ func TestAuthFlow(t *testing.T) {
 	// session cookie works, flags are right
 	u, _ := url.Parse(e.control.URL)
 	ck := c.hc.Jar.Cookies(u)
-	if len(ck) != 1 || ck[0].Name != "gwx_session" {
+	if len(ck) != 1 || ck[0].Name != "tki_session" {
 		t.Fatalf("cookies: %v", ck)
 	}
 	st, m, _ := c.do("GET", "/api/auth/me", nil, "")
@@ -223,7 +223,7 @@ func TestAuthFlow(t *testing.T) {
 		t.Fatalf("me after logout: %d", st)
 	}
 	req, _ := http.NewRequest("GET", e.control.URL+"/api/auth/me", nil)
-	req.AddCookie(&http.Cookie{Name: "gwx_session", Value: stolen})
+	req.AddCookie(&http.Cookie{Name: "tki_session", Value: stolen})
 	resp, _ := http.DefaultClient.Do(req)
 	resp.Body.Close()
 	if resp.StatusCode != 401 {

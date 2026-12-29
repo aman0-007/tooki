@@ -12,8 +12,8 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 
-	"gatewayx/internal/database/db"
-	"gatewayx/internal/httpx"
+	"tooki/internal/database/db"
+	"tooki/internal/httpx"
 )
 
 var (

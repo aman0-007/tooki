@@ -22,8 +22,8 @@ import (
 	"github.com/redis/go-redis/v9"
 	"golang.org/x/sync/singleflight"
 
-	"gatewayx/internal/backoff"
-	"gatewayx/internal/routecache"
+	"tooki/internal/backoff"
+	"tooki/internal/routecache"
 )
 
 const (

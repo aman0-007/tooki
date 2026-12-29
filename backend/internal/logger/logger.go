@@ -17,9 +17,9 @@ import (
 
 	"github.com/jackc/pgx/v5/pgconn"
 
-	"gatewayx/internal/clientip"
-	"gatewayx/internal/logstream"
-	"gatewayx/internal/middleware"
+	"tooki/internal/clientip"
+	"tooki/internal/logstream"
+	"tooki/internal/middleware"
 )
 
 // LatencyBoundsMs are the fixed histogram bucket upper bounds; one extra

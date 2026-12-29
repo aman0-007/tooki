@@ -46,5 +46,5 @@ func NewSecret() (string, error) {
 	if _, err := rand.Read(r); err != nil {
 		return "", err
 	}
-	return "gwx_up_" + base64.RawURLEncoding.EncodeToString(r), nil
+	return "tki_up_" + base64.RawURLEncoding.EncodeToString(r), nil
 }

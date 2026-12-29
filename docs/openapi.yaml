@@ -1,9 +1,9 @@
 openapi: 3.0.3
 info:
-  title: GateWayX Control Plane API
-  version: 0.4.0
+  title: Tooki Control Plane API
+  version: 0.5.0
   description: |
-    Management API on :8081. Authentication is a server-side session in the `gwx_session`
+    Management API on :8081. Authentication is a server-side session in the `tki_session`
     cookie (HttpOnly, SameSite=Lax). Every state-changing request (POST/PATCH/DELETE,
     including login and signup) must send an `Origin` header matching this host or an
     entry of `ALLOWED_ORIGINS`; otherwise it is refused with 403.
@@ -103,7 +103,7 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
-        "409": { description: path_prefix already used by this user, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
+        "409": { description: "path_prefix already used by this user, or the workspace has 200 routes", content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
   /api/routes/{id}:
     parameters:
       - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
@@ -155,7 +155,7 @@ paths:
     post:
       tags: [API keys]
       summary: Create an API key for a route
-      description: The raw key (`gwx_live_...`) is returned once, in `key`. Only its SHA-256 hash and a short prefix are stored.
+      description: The raw key (`tki_live_...`) is returned once, in `key`. Only its SHA-256 hash and a short prefix are stored.
       security: [{ session: [] }]
       requestBody:
         required: true
@@ -168,6 +168,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "409": { description: The route already has 100 active keys, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
   /api/keys/{id}:
     parameters:
       - { name: id, in: path, required: true, schema: { type: string, format: uuid }, description: Key id }
@@ -197,7 +198,7 @@ paths:
     get:
       tags: [Stats]
       summary: Request counts over time, by status class
-      description: Buckets are 1 minute for 1h, 15 minutes for 24h and 1 hour for 7d. Empty buckets are omitted.
+      description: Buckets are 1 minute for 1h, 15 minutes for 24h and 1 hour for 7d. Empty buckets are omitted; fill them from `since` in steps of `step_seconds`.
       security: [{ session: [] }]
       parameters:
         - { $ref: "#/components/parameters/Range" }
@@ -239,10 +240,12 @@ paths:
       security: [{ session: [] }]
       parameters:
         - { name: limit, in: query, required: false, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+        - { name: route_id, in: query, required: false, schema: { type: string, format: uuid }, description: Limit to one of the user's routes. }
       responses:
         "200": { description: OK, content: { application/json: { schema: { type: object, properties: { logs: { type: array, items: { $ref: "#/components/schemas/LogEvent" } } } } } } }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "404": { $ref: "#/components/responses/NotFound" }
   /api/logs/stream:
     get:
       tags: [Logs]
@@ -262,7 +265,7 @@ paths:
         "429": { description: Too many open streams, content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } } }
 components:
   securitySchemes:
-    session: { type: apiKey, in: cookie, name: gwx_session }
+    session: { type: apiKey, in: cookie, name: tki_session }
   parameters:
     Range: { name: range, in: query, required: false, schema: { type: string, enum: ["1h", "24h", "7d"], default: "1h" } }
   responses:
@@ -348,7 +351,7 @@ components:
         id: { type: string, format: uuid }
         route_id: { type: string, format: uuid }
         name: { type: string }
-        key_prefix: { type: string, example: gwx_live_AbC }
+        key_prefix: { type: string, example: tki_live_AbC }
         rate_limit_rpm: { type: integer, nullable: true }
         is_revoked: { type: boolean }
         last_used_at: { type: string, format: date-time, nullable: true, description: Updated in batches. }
@@ -377,11 +380,13 @@ components:
         auth_401_403: { type: integer, format: int64 }
         limited_429: { type: integer, format: int64 }
         err_5xx: { type: integer, format: int64 }
+        other: { type: integer, format: int64, description: "Everything else: 3xx, 404 and other 4xx, and 499 (the client left before the answer)." }
     StatsTraffic:
       type: object
       properties:
         range: { type: string }
         step_seconds: { type: integer }
+        since: { type: string, format: date-time, description: Start of the first bucket. }
         points: { type: array, items: { $ref: "#/components/schemas/TrafficPoint" } }
     RouteLatency:
       type: object
@@ -415,9 +420,10 @@ components:
         time: { type: string, format: date-time }
         method: { type: string }
         path: { type: string, description: No query string. }
-        status: { type: integer }
+        status: { type: integer, description: 499 means the client disconnected before the answer. }
         latency_ms: { type: integer }
         cache_hit: { type: boolean }
         client_ip: { type: string }
+        route_id: { type: string, description: Matched route; empty if the route was since deleted. }
         path_prefix: { type: string, description: Matched route prefix; empty if the route was since deleted. }
         request_id: { type: string }

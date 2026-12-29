@@ -15,9 +15,9 @@ import (
 	"sync/atomic"
 	"time"
 
-	"gatewayx/internal/clientip"
-	"gatewayx/internal/httpx"
-	"gatewayx/internal/logger"
+	"tooki/internal/clientip"
+	"tooki/internal/httpx"
+	"tooki/internal/logger"
 )
 
 // Config holds the thresholds. Zero values disable the matching check.

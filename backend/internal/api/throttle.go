@@ -6,9 +6,9 @@ import (
 	"sync"
 	"time"
 
-	"gatewayx/internal/clientip"
-	"gatewayx/internal/httpx"
-	"gatewayx/internal/shield"
+	"tooki/internal/clientip"
+	"tooki/internal/httpx"
+	"tooki/internal/shield"
 )
 
 // Limits for the unauthenticated auth endpoints (review finding H-1).

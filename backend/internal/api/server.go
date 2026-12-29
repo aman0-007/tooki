@@ -16,13 +16,13 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
 
-	"gatewayx/internal/database/db"
-	"gatewayx/internal/httpx"
-	"gatewayx/internal/keycache"
-	"gatewayx/internal/logstream"
-	"gatewayx/internal/middleware"
-	"gatewayx/internal/routecache"
-	"gatewayx/internal/secrets"
+	"tooki/internal/database/db"
+	"tooki/internal/httpx"
+	"tooki/internal/keycache"
+	"tooki/internal/logstream"
+	"tooki/internal/middleware"
+	"tooki/internal/routecache"
+	"tooki/internal/secrets"
 )
 
 // BreakerStates reports a route's circuit breaker state and forgets deleted routes.

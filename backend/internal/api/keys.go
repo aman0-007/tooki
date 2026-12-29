@@ -13,9 +13,9 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
-	"gatewayx/internal/database/db"
-	"gatewayx/internal/httpx"
-	"gatewayx/internal/keycache"
+	"tooki/internal/database/db"
+	"tooki/internal/httpx"
+	"tooki/internal/keycache"
 )
 
 const (
@@ -57,7 +57,7 @@ type keyIn struct {
 	RateLimitRPM *int32 `json:"rate_limit_rpm"`
 }
 
-// newRawKey returns ltc_live_<256 random bits, base64url>.
+// newRawKey returns tki_live_<256 random bits, base64url>.
 func newRawKey() (string, error) {
 	b := make([]byte, 32)
 	if _, err := rand.Read(b); err != nil {

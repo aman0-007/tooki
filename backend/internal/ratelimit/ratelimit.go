@@ -10,7 +10,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/redis/go-redis/v9"
 
-	"gatewayx/internal/backoff"
+	"tooki/internal/backoff"
 )
 
 const Window = time.Minute

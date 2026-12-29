@@ -16,11 +16,11 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
 
-	"gatewayx/internal/database/db"
-	"gatewayx/internal/httpx"
-	"gatewayx/internal/middleware"
-	"gatewayx/internal/secrets"
-	"gatewayx/internal/ssrf"
+	"tooki/internal/database/db"
+	"tooki/internal/httpx"
+	"tooki/internal/middleware"
+	"tooki/internal/secrets"
+	"tooki/internal/ssrf"
 )
 
 var prefixRe = regexp.MustCompile(`^/[A-Za-z0-9._~-]+(?:/[A-Za-z0-9._~-]+)*$`)

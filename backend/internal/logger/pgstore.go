@@ -8,7 +8,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 
-	"gatewayx/internal/database/db"
+	"tooki/internal/database/db"
 )
 
 // PGStore persists recorder output through the sqlc queries.

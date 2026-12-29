@@ -14,7 +14,7 @@ import (
 	"github.com/redis/go-redis/v9"
 )
 
-const cookieName = "gwx_session"
+const cookieName = "tki_session"
 
 // maxSessionAge is the absolute lifetime; SessionTTL is the idle timeout and
 // is renewed on every use.

@@ -10,10 +10,10 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgtype"
 
-	"gatewayx/internal/database/db"
-	"gatewayx/internal/httpx"
-	"gatewayx/internal/logger"
-	"gatewayx/internal/stats"
+	"tooki/internal/database/db"
+	"tooki/internal/httpx"
+	"tooki/internal/logger"
+	"tooki/internal/stats"
 )
 
 type statsRange struct {

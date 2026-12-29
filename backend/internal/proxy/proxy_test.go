@@ -6,7 +6,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"gatewayx/internal/routecache"
+	"tooki/internal/routecache"
 )
 
 func TestValidSlug(t *testing.T) {

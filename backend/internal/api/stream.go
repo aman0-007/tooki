@@ -6,7 +6,7 @@ import (
 	"net/http"
 	"time"
 
-	"gatewayx/internal/httpx"
+	"tooki/internal/httpx"
 )
 
 const (

@@ -11,14 +11,14 @@ import (
 	"testing"
 	"time"
 
-	"gatewayx/internal/database/db"
-	"gatewayx/internal/keycache"
-	"gatewayx/internal/logger"
-	"gatewayx/internal/proxy"
-	"gatewayx/internal/ratelimit"
-	"gatewayx/internal/redisx"
-	"gatewayx/internal/routecache"
-	"gatewayx/internal/shield"
+	"tooki/internal/database/db"
+	"tooki/internal/keycache"
+	"tooki/internal/logger"
+	"tooki/internal/proxy"
+	"tooki/internal/ratelimit"
+	"tooki/internal/redisx"
+	"tooki/internal/routecache"
+	"tooki/internal/shield"
 )
 
 func TestGatewayHeadersAreNotDuplicated(t *testing.T) {

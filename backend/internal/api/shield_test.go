@@ -15,11 +15,11 @@ import (
 	"testing"
 	"time"
 
-	"gatewayx/internal/database/db"
-	"gatewayx/internal/httpx"
-	"gatewayx/internal/keycache"
-	"gatewayx/internal/ratelimit"
-	"gatewayx/internal/shield"
+	"tooki/internal/database/db"
+	"tooki/internal/httpx"
+	"tooki/internal/keycache"
+	"tooki/internal/ratelimit"
+	"tooki/internal/shield"
 )
 
 type countKeys struct {
@@ -144,7 +144,7 @@ func TestShieldFailedAuthLimit(t *testing.T) {
 	srv := s.srv(t, newShield(shield.Config{AuthFailLimit: 3, AuthFailWindow: time.Minute, BanDuration: time.Minute}))
 	url := srv.URL + "/" + s.slug + "/s/test"
 	for i := 0; i < 4; i++ {
-		if st, _, _ := get(t, "GET", url, "gwx_live_wrong", nil); st != 401 {
+		if st, _, _ := get(t, "GET", url, "tki_live_wrong", nil); st != 401 {
 			t.Fatalf("attempt %d: %d, want 401", i, st)
 		}
 	}

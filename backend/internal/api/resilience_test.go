@@ -88,7 +88,7 @@ func TestCacheHitsAndRejectionsTakeNoBulkheadSlot(t *testing.T) {
 	if st, h, _ := get(t, "GET", base+"/test", key, nil); st != 200 || h.Get("X-Cache") != "HIT" {
 		t.Errorf("cache hit while the slot is busy: %d %q", st, h.Get("X-Cache"))
 	}
-	if st, _, _ := get(t, "GET", base+"/test", "gwx_live_bad", nil); st != 401 {
+	if st, _, _ := get(t, "GET", base+"/test", "tki_live_bad", nil); st != 401 {
 		t.Errorf("unauthenticated: %d, want 401 (not 503)", st)
 	}
 	if st, _, _ := get(t, "GET", base+"/other", key, nil); st != 503 {

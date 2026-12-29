@@ -12,10 +12,10 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
 
-	"gatewayx/internal/database/db"
-	"gatewayx/internal/keycache"
-	"gatewayx/internal/logger"
-	"gatewayx/internal/ratelimit"
+	"tooki/internal/database/db"
+	"tooki/internal/keycache"
+	"tooki/internal/logger"
+	"tooki/internal/ratelimit"
 )
 
 func (c *client) mkKey(routeID string, rpm *int) string {
@@ -85,7 +85,7 @@ func TestKeyAuth(t *testing.T) {
 	if st, _ := hit(t, e.data.URL, one, ""); st != 401 {
 		t.Errorf("missing key: %d", st)
 	}
-	if st, _ := hit(t, e.data.URL, one, "gwx_live_doesnotexist"); st != 401 {
+	if st, _ := hit(t, e.data.URL, one, "tki_live_doesnotexist"); st != 401 {
 		t.Errorf("unknown key: %d", st)
 	}
 	if st, _ := hit(t, e.data.URL, one, raw); st != 200 {
@@ -232,7 +232,7 @@ func TestRedisDown(t *testing.T) {
 	defer srv.Close()
 	path := "/" + slug + "/dn/x"
 
-	if st, _ := hit(t, srv.URL, path, "gwx_live_nope"); st != 401 {
+	if st, _ := hit(t, srv.URL, path, "tki_live_nope"); st != 401 {
 		t.Errorf("invalid key, Redis down: %d", st)
 	}
 	if st, _ := hit(t, srv.URL, path, ""); st != 401 {

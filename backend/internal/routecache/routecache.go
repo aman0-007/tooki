@@ -14,8 +14,8 @@ import (
 	"github.com/redis/go-redis/v9"
 	"golang.org/x/sync/singleflight"
 
-	"gatewayx/internal/backoff"
-	"gatewayx/internal/database/db"
+	"tooki/internal/backoff"
+	"tooki/internal/database/db"
 )
 
 const (

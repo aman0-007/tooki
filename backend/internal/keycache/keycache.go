@@ -16,8 +16,8 @@ import (
 	"github.com/redis/go-redis/v9"
 	"golang.org/x/sync/singleflight"
 
-	"gatewayx/internal/backoff"
-	"gatewayx/internal/database/db"
+	"tooki/internal/backoff"
+	"tooki/internal/database/db"
 )
 
 const (
@@ -39,7 +39,7 @@ type Entry struct {
 // Prefix starts every API key this gateway issues; LegacyPrefix is the one used
 // before the rename. Both stay valid.
 const (
-	Prefix       = "ltc_live_"
+	Prefix       = "tki_live_"
 	LegacyPrefix = "gwx_live_"
 	secretLen    = 43 // 32 random bytes, base64url without padding
 )

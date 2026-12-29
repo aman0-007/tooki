@@ -13,13 +13,13 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
-	"gatewayx/internal/cache"
-	"gatewayx/internal/database/db"
-	"gatewayx/internal/keycache"
-	"gatewayx/internal/middleware"
-	"gatewayx/internal/proxy"
-	"gatewayx/internal/ratelimit"
-	"gatewayx/internal/shield"
+	"tooki/internal/cache"
+	"tooki/internal/database/db"
+	"tooki/internal/keycache"
+	"tooki/internal/middleware"
+	"tooki/internal/proxy"
+	"tooki/internal/ratelimit"
+	"tooki/internal/shield"
 )
 
 // upstream is a stand-in for mock-upstream that counts hits per path.

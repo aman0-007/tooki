@@ -6,13 +6,13 @@ import (
 	"net/http"
 	"strconv"
 
-	"gatewayx/internal/httpx"
-	"gatewayx/internal/keycache"
-	"gatewayx/internal/logger"
-	"gatewayx/internal/middleware"
-	"gatewayx/internal/ratelimit"
-	"gatewayx/internal/routecache"
-	"gatewayx/internal/shield"
+	"tooki/internal/httpx"
+	"tooki/internal/keycache"
+	"tooki/internal/logger"
+	"tooki/internal/middleware"
+	"tooki/internal/ratelimit"
+	"tooki/internal/routecache"
+	"tooki/internal/shield"
 )
 
 // KeySource resolves a key hash (Redis, then PostgreSQL).

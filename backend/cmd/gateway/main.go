@@ -1,4 +1,4 @@
-// Command gateway runs the GateWayX control plane and data plane.
+// Command gateway runs the Tooki control plane and data plane.
 package main
 
 import (
@@ -15,22 +15,22 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"gatewayx/internal/api"
-	"gatewayx/internal/cache"
-	"gatewayx/internal/config"
-	"gatewayx/internal/database/db"
-	"gatewayx/internal/httpx"
-	"gatewayx/internal/keycache"
-	"gatewayx/internal/logger"
-	"gatewayx/internal/logstream"
-	"gatewayx/internal/middleware"
-	"gatewayx/internal/proxy"
-	"gatewayx/internal/ratelimit"
-	"gatewayx/internal/redisx"
-	"gatewayx/internal/resilience"
-	"gatewayx/internal/routecache"
-	"gatewayx/internal/secrets"
-	"gatewayx/internal/shield"
+	"tooki/internal/api"
+	"tooki/internal/cache"
+	"tooki/internal/config"
+	"tooki/internal/database/db"
+	"tooki/internal/httpx"
+	"tooki/internal/keycache"
+	"tooki/internal/logger"
+	"tooki/internal/logstream"
+	"tooki/internal/middleware"
+	"tooki/internal/proxy"
+	"tooki/internal/ratelimit"
+	"tooki/internal/redisx"
+	"tooki/internal/resilience"
+	"tooki/internal/routecache"
+	"tooki/internal/secrets"
+	"tooki/internal/shield"
 )
 
 func main() {

@@ -13,16 +13,16 @@ import (
 	"strings"
 	"time"
 
-	"gatewayx/internal/cache"
-	"gatewayx/internal/clientip"
-	"gatewayx/internal/httpx"
-	"gatewayx/internal/logger"
-	"gatewayx/internal/middleware"
-	"gatewayx/internal/resilience"
-	"gatewayx/internal/routecache"
-	"gatewayx/internal/secrets"
-	"gatewayx/internal/shield"
-	"gatewayx/internal/ssrf"
+	"tooki/internal/cache"
+	"tooki/internal/clientip"
+	"tooki/internal/httpx"
+	"tooki/internal/logger"
+	"tooki/internal/middleware"
+	"tooki/internal/resilience"
+	"tooki/internal/routecache"
+	"tooki/internal/secrets"
+	"tooki/internal/shield"
+	"tooki/internal/ssrf"
 )
 
 // RouteSource looks up a workspace's active routes.

@@ -8,7 +8,7 @@ import (
 
 	"github.com/google/uuid"
 
-	"gatewayx/internal/httpx"
+	"tooki/internal/httpx"
 )
 
 type ctxKey struct{}

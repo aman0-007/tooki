@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"gatewayx/internal/logstream"
+	"tooki/internal/logstream"
 )
 
 // tenant is a signed-in user with one route and one API key.
