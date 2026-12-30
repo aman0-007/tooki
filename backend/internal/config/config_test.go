@@ -102,3 +102,29 @@ func TestSignups(t *testing.T) {
 		t.Error("a typo must stop the start, not leave signups open")
 	}
 }
+
+func TestProduction(t *testing.T) {
+	good := map[string]string{
+		"DATABASE_URL": "postgres://tooki:abc@postgres/tooki", "POSTGRES_PASSWORD": "abc", "REDIS_URL": "redis://x", "PRODUCTION": "true",
+		"ENCRYPTION_KEY": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=", "COOKIE_SECURE": "true", "ALLOWED_ORIGINS": "",
+	}
+	try := func(k, v string) error {
+		for k, v := range good {
+			t.Setenv(k, v)
+		}
+		t.Setenv(k, v)
+		_, err := Load()
+		return err
+	}
+	if err := try("SIGNUPS", "first"); err != nil {
+		t.Fatal(err)
+	}
+	for k, v := range map[string]string{
+		"DATABASE_URL": "postgres://tooki:tooki_dev_password@postgres/tooki", "POSTGRES_PASSWORD": "tooki_dev_password",
+		"COOKIE_SECURE": "false", "ALLOWED_ORIGINS": "http://localhost:5173", "PRODUCTION": "yes please",
+	} {
+		if try(k, v) == nil {
+			t.Errorf("%s=%s accepted in production", k, v)
+		}
+	}
+}

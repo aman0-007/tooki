@@ -4,6 +4,7 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
@@ -13,8 +14,10 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"tooki/internal/alert"
 	"tooki/internal/api"
 	"tooki/internal/cache"
 	"tooki/internal/config"
@@ -34,12 +37,26 @@ import (
 )
 
 func main() {
-	if len(os.Args) > 1 && os.Args[1] == "healthcheck" {
-		// Used by the container healthcheck (no shell in the image).
-		os.Exit(healthcheck())
-	}
-
 	log := slog.New(slog.NewJSONHandler(os.Stdout, nil))
+	if len(os.Args) > 1 {
+		switch os.Args[1] {
+		case "healthcheck": // used by the container healthcheck (no shell in the image)
+			os.Exit(healthcheck())
+		case "check": // are the settings fine to start with?
+			if _, err := config.Load(); err != nil {
+				fmt.Fprintln(os.Stderr, "Not starting:", err)
+				os.Exit(1)
+			}
+			return
+		case "watch":
+			os.Exit(watch(log))
+		case "alert-test":
+			os.Exit(alertTest(log))
+		default:
+			fmt.Fprintln(os.Stderr, "unknown command:", os.Args[1])
+			os.Exit(2)
+		}
+	}
 
 	cfg, err := config.Load()
 	if err != nil {
@@ -90,16 +107,23 @@ func main() {
 	routes := routecache.New(rdb, q, cfg.RedisTimeout)
 	keys := keycache.New(rdb, q, cfg.RedisTimeout)
 	hub := logstream.New()
-	rec := logger.New(logger.PGStore{Q: q}, log, logger.Options{Buffer: cfg.LogBuffer, BatchSize: cfg.LogBatchSize, Hub: hub})
+	rec := logger.New(logger.PGStore{Q: q}, log, logger.Options{Buffer: cfg.LogBuffer, BatchSize: cfg.LogBatchSize, Retention: cfg.LogRetention, Hub: hub})
 	rec.Start()
 	var allow []string
 	for _, p := range cfg.UpstreamAllowCIDR {
 		allow = append(allow, p.String())
 	}
 
+	alerts, err := alert.New(cfg.AlertWebhook, cfg.AlertName, log)
+	if err != nil {
+		log.Error("config error", "err", err.Error())
+		os.Exit(1)
+	}
+	go alerts.Run(ctx)
+
 	guards := resilience.New(resilience.Config{
 		MinRequests: cfg.BreakerMinRequests, FailureRatio: cfg.BreakerFailureRatio, OpenFor: cfg.BreakerOpenFor,
-		HalfOpenMax: cfg.BreakerHalfOpenMax, Window: cfg.BreakerWindow,
+		HalfOpenMax: cfg.BreakerHalfOpenMax, Window: cfg.BreakerWindow, OnChange: doorAlerts(alerts, q),
 	})
 	sh := shield.New(shield.Config{
 		MaxConnsPerIP: cfg.ShieldMaxConns, BurstLimit: cfg.ShieldBurstLimit, BurstWindow: cfg.ShieldBurstWin,
@@ -182,5 +206,69 @@ func healthcheck() int {
 	if resp.StatusCode != http.StatusOK {
 		return 1
 	}
+	return 0
+}
+
+// doorAlerts reports routes whose backend keeps failing.
+func doorAlerts(n *alert.Notifier, q *db.Queries) func(string, resilience.Change) {
+	return func(routeID string, c resilience.Change) {
+		key := "door:" + routeID
+		if c == resilience.Gone {
+			n.Forget(key)
+			return
+		}
+		n.Set(key, c == resilience.Tripped, func(ctx context.Context) string {
+			name := "A door"
+			var id pgtype.UUID
+			ctx, cancel := context.WithTimeout(ctx, time.Second)
+			defer cancel()
+			if id.Scan(routeID) == nil {
+				if a, err := q.GetRouteAddress(ctx, id); err == nil {
+					name = "/" + a.WorkspaceSlug + a.PathPrefix
+				}
+			}
+			if c == resilience.Tripped {
+				return name + " tripped: its backend keeps failing. Callers get 503 while Tooki keeps testing it."
+			}
+			return name + " works again."
+		})
+	}
+}
+
+// watch runs beside the gateway as its own process.
+func watch(log *slog.Logger) int {
+	n, err := alert.New(os.Getenv("ALERT_WEBHOOK_URL"), os.Getenv("DOMAIN"), log)
+	if err != nil {
+		log.Error("config error", "err", err.Error())
+		return 1
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+	if n == nil {
+		log.Warn("ALERT_WEBHOOK_URL is not set: nobody will be told about problems")
+		<-ctx.Done()
+		return 0
+	}
+	log.Info("watching")
+	(&alert.Watch{
+		N: n, HealthURL: os.Getenv("WATCH_URL"), Every: 10 * time.Second, Fails: 3,
+		BackupDir: os.Getenv("WATCH_BACKUP_DIR"), BackupAge: 26 * time.Hour, Grace: time.Hour,
+	}).Run(ctx)
+	return 0
+}
+
+func alertTest(log *slog.Logger) int {
+	n, err := alert.New(os.Getenv("ALERT_WEBHOOK_URL"), os.Getenv("DOMAIN"), log)
+	if err == nil && n == nil {
+		err = errors.New("ALERT_WEBHOOK_URL is not set")
+	}
+	if err == nil {
+		err = n.Send(context.Background(), "This is a test. Alerts work.")
+	}
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "Not sent:", err)
+		return 1
+	}
+	fmt.Println("Sent. Check your channel.")
 	return 0
 }

@@ -79,3 +79,13 @@ jobs:
           curl -sS -o /dev/null -w '%{http_code}' http://localhost:8080/nobody/here | grep -q 404
       - if: failure()
         run: docker compose logs --tail 80
+
+  production:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: HTTPS, alerts, backup and restore
+        run: bash scripts/test-prod.sh
+      - name: A short load test
+        run: make loadtest DURATION=2s

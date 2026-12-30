@@ -32,6 +32,7 @@ type Config struct {
 	DBMaxConns   int32         // bounded PostgreSQL pool
 	LogBuffer    int           // request log channel capacity
 	LogBatchSize int           // rows per request_logs insert
+	LogRetention time.Duration // how long request logs are kept
 
 	CacheMaxBodyBytes int64
 
@@ -55,6 +56,9 @@ type Config struct {
 	WriteTimeout      time.Duration
 	IdleTimeout       time.Duration
 
+	AlertWebhook string // where to report problems; empty = off
+	AlertName    string // which gateway is speaking
+
 	// Warnings lists weakened-but-allowed settings; main logs them at startup.
 	Warnings []string
 }
@@ -66,6 +70,8 @@ func Load() (*Config, error) {
 		DataPlanePort:    getenv("DATA_PLANE_PORT", "8080"),
 		ControlPlanePort: getenv("CONTROL_PLANE_PORT", "8081"),
 		OpenAPIPath:      getenv("OPENAPI_PATH", "docs/openapi.yaml"),
+		AlertWebhook:     os.Getenv("ALERT_WEBHOOK_URL"),
+		AlertName:        os.Getenv("DOMAIN"),
 	}
 	if c.DatabaseURL == "" {
 		return nil, fmt.Errorf("DATABASE_URL is required")
@@ -109,6 +115,14 @@ func Load() (*Config, error) {
 	if c.LogBatchSize, err = posInt("LOG_BATCH_SIZE", "200"); err != nil {
 		return nil, err
 	}
+	days, err := posInt("LOG_RETENTION_DAYS", "30")
+	if err != nil {
+		return nil, err
+	}
+	if days > 3650 {
+		return nil, fmt.Errorf("LOG_RETENTION_DAYS must be at most 3650")
+	}
+	c.LogRetention = time.Duration(days) * 24 * time.Hour
 	secs, err := strconv.Atoi(getenv("SESSION_TTL_SEC", "604800"))
 	if err != nil || secs <= 0 {
 		return nil, fmt.Errorf("SESSION_TTL_SEC must be a positive integer")
@@ -233,7 +247,37 @@ func Load() (*Config, error) {
 	if len(c.ShieldAllowlist) > 0 {
 		c.Warnings = append(c.Warnings, "SHIELD_ALLOWLIST_CIDRS is set: those clients bypass every shield limit")
 	}
+	if prod, err := strconv.ParseBool(getenv("PRODUCTION", "false")); err != nil {
+		return nil, fmt.Errorf("PRODUCTION must be true or false")
+	} else if prod {
+		if err := c.checkProduction(); err != nil {
+			return nil, err
+		}
+	}
 	return c, nil
+}
+
+// devPassword is the one in .env.example, which everybody can read.
+const devPassword = "tooki_dev_password"
+
+// checkProduction refuses settings that are only fine on your own machine.
+func (c *Config) checkProduction() error {
+	pw := ""
+	if u, err := url.Parse(c.DatabaseURL); err == nil && u.User != nil {
+		pw, _ = u.User.Password()
+	}
+	switch {
+	case pw == devPassword || os.Getenv("POSTGRES_PASSWORD") == devPassword:
+		return fmt.Errorf("the database still has the example password: set your own in POSTGRES_PASSWORD and DATABASE_URL")
+	case !c.CookieSecure:
+		return fmt.Errorf("COOKIE_SECURE must be true in production")
+	}
+	for _, o := range c.AllowedOrigins {
+		if strings.HasPrefix(o, "http://") {
+			return fmt.Errorf("ALLOWED_ORIGINS: %s is not https", o)
+		}
+	}
+	return nil
 }
 
 // prefixes parses a comma-separated list of CIDRs or bare IPs.

@@ -137,7 +137,7 @@ CREATE INDEX ON request_logs (route_id, created_at DESC);
 CREATE INDEX ON request_logs (user_id, created_at DESC);
 ```
 
-Rows older than 30 days are deleted by a scheduled job.
+Rows older than `LOG_RETENTION_DAYS` (30) are deleted by a scheduled job.
 
 ### `route_stats_minute` (totals and latency)
 

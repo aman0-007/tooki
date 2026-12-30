@@ -1,0 +1,41 @@
+# A throwaway copy of Tooki to measure. Your own data is not touched. Run it with "make loadtest".
+name: tooki-loadtest
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment: { POSTGRES_USER: tooki, POSTGRES_PASSWORD: loadtest, POSTGRES_DB: tooki }
+    healthcheck: { test: ["CMD-SHELL", "pg_isready -U tooki"], interval: 1s, retries: 60 }
+  migrate:
+    image: migrate/migrate:v4.18.1
+    command: ["-path=/migrations", "-database=postgres://tooki:loadtest@postgres:5432/tooki?sslmode=disable", "up"]
+    volumes: ["../backend/internal/database/migrations:/migrations:ro"]
+    depends_on: { postgres: { condition: service_healthy } }
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--maxmemory", "256mb", "--maxmemory-policy", "volatile-ttl", "--save", ""]
+  gateway:
+    build: { context: .., dockerfile: backend/Dockerfile }
+    environment:
+      DATABASE_URL: postgres://tooki:loadtest@postgres:5432/tooki?sslmode=disable
+      REDIS_URL: redis://redis:6379/0
+      ENCRYPTION_KEY: AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=
+      UPSTREAM_ALLOW_CIDRS: 172.29.0.10/32
+      # All callers here share one address, which the shield would rightly block.
+      SHIELD_ALLOWLIST_CIDRS: 172.29.0.0/24
+    healthcheck: { test: ["CMD", "/gateway", "healthcheck"], interval: 1s, retries: 60 }
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+      redis: { condition: service_started }
+  backend:
+    build: { context: .., dockerfile: backend/Dockerfile, target: loadtest }
+    command: ["backend"]
+    networks: { default: { ipv4_address: 172.29.0.10 } }
+  loadtest:
+    build: { context: .., dockerfile: backend/Dockerfile, target: loadtest }
+    environment: { DURATION: "${DURATION:-10s}" }
+    depends_on:
+      gateway: { condition: service_healthy }
+      backend: { condition: service_started }
+networks:
+  default:
+    ipam: { config: [{ subnet: 172.29.0.0/24 }] }

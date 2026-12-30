@@ -29,7 +29,7 @@ var LatencyBoundsMs = [...]int{5, 10, 25, 50, 100, 250, 500, 1000, 2500, 5000}
 const NumBuckets = len(LatencyBoundsMs) + 1
 
 const (
-	Retention      = 30 * 24 * time.Hour // request logs
+	Retention      = 30 * 24 * time.Hour // request logs, unless Options says otherwise
 	StatsRetention = 90 * 24 * time.Hour // per-minute counters
 	// DeleteBatch bounds one retention DELETE, so it never holds a long lock.
 	DeleteBatch   = 5000
@@ -75,6 +75,7 @@ type Options struct {
 	BatchEvery time.Duration  // max wait before a partial batch is written (default 500ms)
 	StatsEvery time.Duration  // counter / last_used_at flush period (default 10s)
 	Hub        *logstream.Hub // optional live-log fan-out (non-blocking)
+	Retention  time.Duration  // how long request logs are kept (default Retention)
 }
 
 type statKey struct {
@@ -118,6 +119,9 @@ func New(st Store, log *slog.Logger, o Options) *Recorder {
 	}
 	if o.StatsEvery <= 0 {
 		o.StatsEvery = 10 * time.Second
+	}
+	if o.Retention <= 0 {
+		o.Retention = Retention
 	}
 	return &Recorder{
 		st: st, log: log, o: o, ch: make(chan Entry, o.Buffer),
@@ -359,11 +363,11 @@ func isRowError(err error) bool {
 	return errors.As(err, &pe) && (strings.HasPrefix(pe.Code, "22") || strings.HasPrefix(pe.Code, "23"))
 }
 
-// retention deletes request logs older than Retention and counters older than
+// retention deletes request logs older than Options.Retention and counters older than
 // StatsRetention, in small batches, once at start and daily.
 func (r *Recorder) retention() {
 	run := func() {
-		r.purge("request_logs", Retention, r.st.DeleteLogsBefore)
+		r.purge("request_logs", r.o.Retention, r.st.DeleteLogsBefore)
 		r.purge("route_stats_minute", StatsRetention, r.st.DeleteStatsBefore)
 	}
 	run()

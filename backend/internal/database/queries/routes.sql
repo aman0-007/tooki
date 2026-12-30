@@ -34,3 +34,8 @@ SELECT r.* FROM routes r
 JOIN users u ON u.id = r.user_id
 WHERE u.workspace_slug = $1 AND r.is_active
 ORDER BY r.path_prefix;
+
+-- name: GetRouteAddress :one
+SELECT u.workspace_slug, r.path_prefix FROM routes r
+JOIN users u ON u.id = r.user_id
+WHERE r.id = $1;

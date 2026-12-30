@@ -142,12 +142,12 @@ func (s *Server) healthz(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	if err := s.Pool.Ping(ctx); err != nil {
 		s.Log.Warn("healthz: postgres unavailable")
-		http.Error(w, "unavailable", http.StatusServiceUnavailable)
+		http.Error(w, "postgres unavailable", http.StatusServiceUnavailable)
 		return
 	}
 	if err := s.Redis.Ping(ctx).Err(); err != nil {
 		s.Log.Warn("healthz: redis unavailable")
-		http.Error(w, "unavailable", http.StatusServiceUnavailable)
+		http.Error(w, "redis unavailable", http.StatusServiceUnavailable)
 		return
 	}
 	_, _ = w.Write([]byte("ok"))

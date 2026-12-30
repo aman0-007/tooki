@@ -1,0 +1,100 @@
+# On top of docker-compose.yml for a public server: HTTPS, daily backups and alerts.
+# "make setup-prod" writes a .env that turns it on. Needs Docker Compose 2.24 or newer.
+x-prod: &prod
+  logging:
+    driver: json-file
+    options: { max-size: 10m, max-file: "5" }
+  security_opt: ["no-new-privileges:true"]
+
+services:
+  # Nothing starts while the settings are unsafe, such as with the example password.
+  preflight:
+    <<: *prod
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    command: ["check"]
+    env_file: .env
+    environment:
+      PRODUCTION: "true"
+    network_mode: none
+
+  postgres:
+    <<: *prod
+    ports: !reset []
+    depends_on:
+      preflight:
+        condition: service_completed_successfully
+
+  redis:
+    <<: *prod
+    ports: !reset []
+    depends_on:
+      preflight:
+        condition: service_completed_successfully
+
+  gateway:
+    <<: *prod
+    ports: !reset []
+    environment:
+      PRODUCTION: "true"
+      TRUSTED_PROXIES: 172.28.0.20/32,172.28.0.30/32${TRUSTED_PROXIES:+,${TRUSTED_PROXIES}}
+
+  dashboard:
+    <<: *prod
+    ports: !reset []
+
+  caddy:
+    <<: *prod
+    image: caddy:2-alpine
+    restart: unless-stopped
+    environment:
+      DOMAIN: ${DOMAIN:?run make setup-prod first}
+      API_DOMAIN: ${API_DOMAIN:?run make setup-prod first}
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddydata:/data
+    depends_on:
+      gateway:
+        condition: service_healthy
+      dashboard:
+        condition: service_started
+    networks:
+      tooki:
+        ipv4_address: 172.28.0.30
+
+  # One backup a day into ./backups.
+  backup:
+    <<: *prod
+    profiles: !reset []
+    restart: unless-stopped
+    command: ["loop"]
+
+  # Speaks up when the gateway, a database or the backups fail.
+  watch:
+    <<: *prod
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    command: ["watch"]
+    restart: unless-stopped
+    environment:
+      ALERT_WEBHOOK_URL: ${ALERT_WEBHOOK_URL:-}
+      DOMAIN: ${DOMAIN}
+      WATCH_URL: http://gateway:8081/healthz
+      WATCH_BACKUP_DIR: /backups
+    volumes:
+      - ./backups:/backups:ro
+    depends_on:
+      gateway:
+        condition: service_started
+      backup:
+        condition: service_started
+    networks: [tooki]
+
+volumes:
+  caddydata:

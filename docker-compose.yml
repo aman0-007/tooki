@@ -72,7 +72,9 @@ services:
       interval: 5s
       timeout: 3s
       retries: 10
-    networks: [tooki]
+    networks:
+      tooki:
+        ipv4_address: 172.28.0.21 # fixed, because the dashboard looks it up only once
 
   dashboard:
     build:
@@ -89,6 +91,24 @@ services:
     networks:
       tooki:
         ipv4_address: 172.28.0.20
+
+  # "make backup" and "make restore". In production it also runs once a day.
+  backup:
+    image: postgres:16-alpine
+    profiles: [backup]
+    entrypoint: ["sh", "/backup.sh"]
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+    volumes:
+      - ./deploy/backup.sh:/backup.sh:ro
+      - ./backups:/backups
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [tooki]
 
   # A practice backend that echoes what it gets: docker compose --profile demo up -d
   # Use http://demo:8080/anything as the backend URL. .env.example lets the gateway call this one address.

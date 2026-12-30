@@ -18,7 +18,19 @@ type Config struct {
 	OpenFor      time.Duration // how long the circuit stays open
 	HalfOpenMax  uint32        // probe requests allowed while half-open
 	Window       time.Duration // closed-state counting window
+	// OnChange hears when a route trips or recovers. It is called with locks held,
+	// so it must be quick and not call back into this package.
+	OnChange func(routeID string, c Change)
 }
+
+// Change is what happened to a route's breaker.
+type Change string
+
+const (
+	Tripped   Change = "tripped"
+	Recovered Change = "recovered"
+	Gone      Change = "gone" // edited or deleted; the old state means nothing now
+)
 
 func (c Config) withDefaults() Config {
 	if c.MinRequests == 0 {
@@ -64,8 +76,11 @@ func New(cfg Config) *Registry {
 func (r *Registry) For(routeID, ver string, maxConcurrent int) *Guard {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if g, ok := r.m[routeID]; ok && g.ver == ver {
-		return g
+	if g, ok := r.m[routeID]; ok {
+		if g.ver == ver {
+			return g
+		}
+		r.changed(routeID, Gone)
 	}
 	if maxConcurrent < 1 {
 		maxConcurrent = 1
@@ -87,15 +102,37 @@ func (r *Registry) For(routeID, ver string, maxConcurrent int) *Guard {
 			if to == gobreaker.StateOpen {
 				g.openUntil.Store(time.Now().Add(cfg.OpenFor).UnixNano())
 			}
+			if to == gobreaker.StateHalfOpen {
+				return
+			}
+			r.mu.Lock()
+			defer r.mu.Unlock()
+			if r.m[routeID] != g { // a leftover request of a replaced guard
+				return
+			}
+			if to == gobreaker.StateOpen {
+				r.changed(routeID, Tripped)
+			} else {
+				r.changed(routeID, Recovered)
+			}
 		},
 	})
 	r.m[routeID] = g
 	return g
 }
 
+func (r *Registry) changed(routeID string, c Change) {
+	if r.cfg.OnChange != nil {
+		r.cfg.OnChange(routeID, c)
+	}
+}
+
 // Forget drops a deleted route's guard, which would otherwise stay in memory.
 func (r *Registry) Forget(routeID string) {
 	r.mu.Lock()
+	if r.m[routeID] != nil {
+		r.changed(routeID, Gone)
+	}
 	delete(r.m, routeID)
 	r.mu.Unlock()
 }

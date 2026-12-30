@@ -87,6 +87,24 @@ func (q *Queries) DeleteRoute(ctx context.Context, arg DeleteRouteParams) (int64
 	return result.RowsAffected(), nil
 }
 
+const getRouteAddress = `-- name: GetRouteAddress :one
+SELECT u.workspace_slug, r.path_prefix FROM routes r
+JOIN users u ON u.id = r.user_id
+WHERE r.id = $1
+`
+
+type GetRouteAddressRow struct {
+	WorkspaceSlug string `json:"workspace_slug"`
+	PathPrefix    string `json:"path_prefix"`
+}
+
+func (q *Queries) GetRouteAddress(ctx context.Context, id pgtype.UUID) (GetRouteAddressRow, error) {
+	row := q.db.QueryRow(ctx, getRouteAddress, id)
+	var i GetRouteAddressRow
+	err := row.Scan(&i.WorkspaceSlug, &i.PathPrefix)
+	return i, err
+}
+
 const getRouteByUser = `-- name: GetRouteByUser :one
 SELECT id, user_id, path_prefix, target_url, upstream_secret_enc, rate_limit_rpm, cache_ttl_sec, max_concurrent, timeout_ms, is_active, created_at FROM routes WHERE id = $1 AND user_id = $2
 `

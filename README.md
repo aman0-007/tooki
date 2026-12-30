@@ -75,7 +75,7 @@ latches, and they put their crest up when something is wrong. So does this one.
 
 ## Contents
 
-[Open your first door](#open-your-first-door) · [Features](#features) · [How it works](#how-it-works) · [Good to know](#good-to-know) · [Settings](#settings) · [Work on it](#work-on-it) · [Project layout](#project-layout) · [Upgrading](#upgrading-from-gateway-x) · [Contributing](#contributing) · [License](#license)
+[Open your first door](#open-your-first-door) · [Features](#features) · [How it works](#how-it-works) · [Go public](#go-public) · [Good to know](#good-to-know) · [Settings](#settings) · [Work on it](#work-on-it) · [Project layout](#project-layout) · [Upgrading](#upgrading-from-gateway-x) · [Contributing](#contributing) · [License](#license)
 
 ## Open your first door
 
@@ -99,6 +99,8 @@ curl http://localhost:8080/your-workspace/test -H "X-API-Key: tki_live_..."
 
 The request shows up in **Live log** right away. Use `make up` when you don't need the practice backend, and `make down` to stop.
 
+To put it on the internet, see [Go public](#go-public).
+
 A few words you will meet: a **door** is a route, a **knock** is a request, and a door is **tripped** when its backend keeps failing.
 
 ## Features
@@ -110,7 +112,8 @@ A few words you will meet: a **door** is a route, a **knock** is a request, and 
 - **Circuit breaker** that stops calling a failing backend, then lets a few requests test it
 - **Shield** against floods, key guessing and too many connections from one address
 - **Live log** and charts: status, time taken, address, cached or not. Query strings are never stored.
-  Requests are kept for 30 days and counts for 90
+  Requests are kept for 30 days (`LOG_RETENTION_DAYS`) and counts for 90
+- **Alerts** in Slack, Discord or ntfy when a backend, a database or the gateway fails, and when it works again
 - **Try it** page to send a request, or twenty, and copy it as `curl`
 - **Backend secret**: each route adds its own `X-Gateway-Secret`, so your backend can refuse everyone else
 - Light and dark, on a desktop or a phone, with a keyboard or a screen reader
@@ -148,10 +151,48 @@ short-lived: rate limits, cached answers and sessions.
 **If Redis goes down**, keys are checked against PostgreSQL, limits are counted in memory and the
 cache is skipped. **If both go down**, requests get a `503`. Nobody is let in unchecked.
 
+## Go public
+
+You need a server with Docker Compose 2.24 or newer, and two names that point at it: one for the dashboard, one for your callers.
+
+```bash
+make setup-prod domain=tooki.example.com api=api.example.com
+make up
+```
+
+Then open `https://tooki.example.com` and sign up right away: the first person gets the workspace.
+
+- **HTTPS** comes from [Caddy](https://caddyserver.com), which gets and renews the certificates. Only ports 80 and 443 are open.
+- **Safe settings:** the setup makes its own database password and encryption key. Tooki won't start with the example password.
+- **Backups** are made once a day into `backups/` and kept for 14 days. Copy them to another machine, along with `.env`:
+  a backup has no encryption key in it, and it can't help if the whole server is gone. The log of single requests is left out.
+- **Disk space:** a million requests take about 350 MB of log. If you get many, lower `LOG_RETENTION_DAYS`.
+- **Updates:** `make backup`, `git pull`, `make up`.
+
+### Alerts
+
+Put a webhook address from Slack, Discord, Mattermost or [ntfy.sh](https://ntfy.sh) in `ALERT_WEBHOOK_URL`, run `make up`, and try it with `make alert-test`.
+You hear when a door trips, the gateway or a database is down, or a day passes without a backup, and when things work again.
+
+If the whole server is down it can't tell you. For that, let an outside uptime checker look at `https://tooki.example.com/healthz`.
+
+### Restore
+
+```bash
+make restore file=backups/tooki-20270131-030000.dump
+```
+
+A broken file changes nothing, and the data from before stays in the database under another name. Everybody is logged out.
+Keys you revoked after that backup work again, so revoke them once more. On a new server, put your old `.env` there first.
+
+### How much it handles
+
+`make loadtest` measures a throwaway copy on your own machine. [These are the results from ours](docs/LOADTEST.md).
+
 ## Good to know
 
-- Compose opens every port on `127.0.0.1` only. To go public, put a proxy with HTTPS in front and
-  add its address to `TRUSTED_PROXIES`, or every caller will seem to come from the same place.
+- `make setup` is for your own machine: every port is open on `127.0.0.1` only. If you put your own proxy in front instead of
+  using the setup above, add its address to `TRUSTED_PROXIES`, or every caller will seem to come from the same place.
 - The session cookie needs HTTPS or `localhost`. Safari refuses it on plain `http://localhost`; set `COOKIE_SECURE=false` while trying it there.
 - Doors can't point at private addresses unless you list them in `UPSTREAM_ALLOW_CIDRS`.
 - Keep `ENCRYPTION_KEY` safe. Without it the stored backend secrets can't be read.
@@ -169,6 +210,9 @@ Everything is in [`.env.example`](.env.example), with a comment on each. The one
 | --- | --- | --- |
 | `VITE_GATEWAY_URL` | `http://localhost:8080` | Address the dashboard shows for your API. Run `make up` again after changing it |
 | `SIGNUPS` | `first` | Who may create a workspace: `first`, `open` or `closed` |
+| `ALERT_WEBHOOK_URL` | empty | Where to send alerts. Empty means off |
+| `LOG_RETENTION_DAYS` | `30` | How long single requests stay in the log |
+| `BACKUP_KEEP_DAYS` | `14` | How long daily backups are kept |
 | `TRUSTED_PROXIES` | empty | Proxies whose `X-Forwarded-For` is believed |
 | `UPSTREAM_ALLOW_CIDRS` | the practice backend | Private addresses a door may point at |
 | `BREAKER_FAILURE_RATIO` | `0.5` | Share of failures that trips a door |
@@ -209,7 +253,8 @@ Build it with `npm run build:site`. There is no server behind it, so it links he
 | `backend/internal` | One package per job: `keycache`, `ratelimit`, `cache`, `resilience`, `shield`, `proxy`, `api`… |
 | `backend/internal/database` | Migrations and SQL queries |
 | `frontend/src` | The dashboard: `pages`, `components`, `lib` |
-| `deploy` | nginx setup for the dashboard container |
+| `deploy` | nginx, Caddy, backup and load test setup |
+| `scripts` | Production setup, restore and the production test |
 | `docs` | [Specification](docs/SPEC.md), [design rules](docs/DESIGN.md), [security review](docs/REVIEW.md), brand files |
 
 ## Upgrading from Gateway X
