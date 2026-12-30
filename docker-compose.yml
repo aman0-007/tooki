@@ -19,7 +19,7 @@ services:
 
   # Applies new database migrations, then exits. The gateway waits for it.
   migrate:
-    image: migrate/migrate:v4.18.1
+    image: migrate/migrate:v4.20.1
     command: ["-path=/migrations", "-database=${DATABASE_URL}", "up"]
     volumes:
       - ./backend/internal/database/migrations:/migrations:ro
@@ -113,7 +113,7 @@ services:
   # A practice backend that echoes what it gets: docker compose --profile demo up -d
   # Use http://demo:8080/anything as the backend URL. .env.example lets the gateway call this one address.
   demo:
-    image: mccutchen/go-httpbin:v2.9.2
+    image: mccutchen/go-httpbin:2.26.0
     profiles: [demo]
     networks:
       tooki:
