@@ -8,7 +8,7 @@ ARG VITE_GATEWAY_URL=http://localhost:8080
 ENV VITE_GATEWAY_URL=$VITE_GATEWAY_URL
 RUN npm run build
 
-FROM nginxinc/nginx-unprivileged:1.29-alpine
+FROM nginxinc/nginx-unprivileged:1.31-alpine
 COPY deploy/nginx.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=build /src/dist /usr/share/nginx/html
 ENV CONTROL_PLANE=gateway:8081 DATA_PLANE=gateway:8080
