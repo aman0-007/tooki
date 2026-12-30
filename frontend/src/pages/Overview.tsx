@@ -2,20 +2,14 @@ import { useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { api, type Range } from '../api/client'
-import { CrestReading, LatencyRow, TrafficChart } from '../components/charts'
+import { CrestReading, LatencyRow, Tile, TrafficChart } from '../components/charts'
 import { OnboardingCard } from '../components/Onboarding'
-import { buttonClass, Card, CardHeader, ErrorState, PageHeader, Segmented, Skeleton, Table, Td, Th, cx } from '../components/ui'
+import { buttonClass, Card, CardHeader, ErrorState, PageHeader, Segmented, Skeleton, Table, Td, Th } from '../components/ui'
 import { niceMax, sumTraffic } from '../lib/chart'
 import { RANGES, statsQuery } from '../lib/stats'
 import { useTitle } from '../lib/title'
 
 const pct = (n: number) => `${(n * 100).toFixed(n > 0 && n < 0.001 ? 2 : 1)}%`
-
-function Tile({ label, value, to, className }: { label: string; value: string; to?: string; className?: string }) {
-  const body = <><span className="font-display block text-3xl sm:text-4xl">{value}</span><span className="mt-1.5 block font-semibold">{label}</span></>
-  const cls = cx('block rounded-lg p-5 text-[#3b0f1e] sm:p-6', className)
-  return to ? <Link to={to} className={cx(cls, 'transition-transform duration-150 hover:-translate-y-1')}>{body}</Link> : <div className={cls}>{body}</div>
-}
 
 export default function Overview() {
   useTitle('Lookout')

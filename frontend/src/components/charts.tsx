@@ -1,8 +1,16 @@
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { Link } from 'react-router-dom'
 import type { Range, RouteLatency, StatsTraffic } from '../api/client'
 import { buckets, fmtTime, niceMax, SERIES, type Totals } from '../lib/chart'
 import { Bird } from './Bird'
 import { Button, Table, Td, Th, cx } from './ui'
+
+/** One number, big. */
+export function Tile({ label, value, to, className }: { label: string; value: string; to?: string; className?: string }) {
+  const body = <><span className="font-display block text-3xl sm:text-4xl">{value}</span><span className="mt-1.5 block font-semibold">{label}</span></>
+  const cls = cx('block rounded-lg p-5 text-[#3b0f1e] sm:p-6', className)
+  return to ? <Link to={to} className={cx(cls, 'transition-transform duration-150 hover:-translate-y-1')}>{body}</Link> : <div className={cls}>{body}</div>
+}
 
 const share = (n: number, total: number) => {
   if (!n || !total) return '0%'

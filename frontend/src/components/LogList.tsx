@@ -2,14 +2,14 @@ import { useMemo, useState } from 'react'
 import { Pause, Play } from 'lucide-react'
 import type { LogEvent } from '../api/client'
 import { relTime, useNow } from '../lib/format'
-import { statusTone, statusWord, type Conn, type useLogStream } from '../lib/logs'
+import { statusTone, statusWord, type Conn } from '../lib/logs'
 import { Badge, Button, Card, EmptyState, ErrorState, Segmented, Skeleton, cx } from './ui'
 
 export function StatusChip({ s }: { s: number }) {
   return <Badge tone={statusTone(s)} className="num shrink-0"><span className="font-mono">{s}</span>{statusWord(s)}</Badge>
 }
 
-function StreamControls({ conn, paused, onToggle }: { conn: Conn; paused: boolean; onToggle: () => void }) {
+export function StreamControls({ conn, paused, onToggle }: { conn: Conn; paused: boolean; onToggle: () => void }) {
   const live = conn === 'live' && !paused
   const label = paused ? 'Paused' : conn === 'live' ? 'Live' : conn === 'reconnecting' ? 'Reconnecting…' : 'Connecting…'
   return (
@@ -29,11 +29,16 @@ type Filter = 'all' | 'in' | 'away' | 'failed'
 const FILTERS: { value: Filter; label: string }[] = [{ value: 'all', label: 'All' }, { value: 'in', label: 'Let in' }, { value: 'away', label: 'Turned away' }, { value: 'failed', label: 'Failed' }]
 const match = (f: Filter, s: number) => f === 'all' || (f === 'in' ? s >= 200 && s < 300 : f === 'failed' ? s >= 500 : s === 401 || s === 403 || s === 429)
 
+type Stream = {
+  rows: LogEvent[]; conn: Conn; paused: boolean; setPaused: (p: boolean) => void
+  initial: { isPending: boolean; error: Error | null; refetch: () => unknown }
+}
+
 /** The live log: filter, pause, and one line per request, newest first. */
-export function LogStream({ stream, empty }: { stream: ReturnType<typeof useLogStream>; empty: { title: string; action: React.ReactNode } }) {
+export function LogStream({ stream, empty, limit }: { limit?: number; stream: Stream; empty: { title: string; action: React.ReactNode } }) {
   const { rows, conn, paused, setPaused, initial } = stream
   const [filter, setFilter] = useState<Filter>('all')
-  const shown = useMemo(() => rows.filter((r) => match(filter, r.status ?? 0)), [rows, filter])
+  const shown = useMemo(() => rows.filter((r) => match(filter, r.status ?? 0)).slice(0, limit), [rows, filter, limit])
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">

@@ -39,7 +39,7 @@ export const Td = ({ className, ...p }: TdHTMLAttributes<HTMLTableCellElement>) 
 export function Segmented<T extends string>({ value, onChange, items, label }: { value: T; onChange: (v: T) => void; items: { value: T; label: string }[]; label: string }) {
   const name = useId()
   return (
-    <fieldset className="inline-flex max-w-full gap-0.5 overflow-x-auto rounded-full bg-surface p-1">
+    <fieldset className="inline-flex max-w-full min-w-0 gap-0.5 overflow-x-auto rounded-full bg-surface p-1">
       <legend className="sr-only">{label}</legend>
       {items.map((i) => (
         <label key={i.value} className={cx('relative inline-flex min-h-10 min-w-12 cursor-pointer items-center justify-center rounded-full px-4 text-sm font-semibold whitespace-nowrap transition-colors duration-150 has-focus-visible:outline-3 has-focus-visible:outline-accent',

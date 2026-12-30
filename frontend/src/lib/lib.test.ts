@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { Route } from '../api/client'
 import { buckets, niceMax, sumTraffic } from './chart'
+import { countEvent, demoEvent, demoTraffic } from './demo'
 import { expiryTime, keyState, localDate, timeLeft } from './keys'
 import { mergeLogs } from './logs'
 import { routeChanges, routeFields, validateRoute } from './route'
@@ -109,5 +110,22 @@ describe('key expiry', () => {
     expect(expiryTime('date', '', now)).toHaveProperty('error')
     expect(expiryTime('date', '2047-01-01', now)).toHaveProperty('error')
     expect(localDate(now)).toBe('2027-01-10')
+  })
+})
+
+describe('website demo', () => {
+  it('fills every range the way the chart reads it', () => {
+    const now = Date.parse('2027-03-04T15:20:30Z')
+    for (const range of ['1h', '24h', '7d'] as const) {
+      const d = demoTraffic(range, now, () => 0.5)
+      const all = sumTraffic(d.points).total
+      expect(buckets(d, range, 1000).rows.reduce((n, r) => n + r.total, 0)).toBe(all) // nothing falls outside
+      expect(buckets(d, range, 1000).rows.at(-1)!.total).toBeGreaterThan(0)
+    }
+  })
+  it('counts each caller once', () => {
+    let p = {}
+    for (let i = 0; i < 500; i++) p = countEvent(p, demoEvent(i, i).status!)
+    expect(sumTraffic([p]).total).toBe(500)
   })
 })

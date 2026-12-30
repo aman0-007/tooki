@@ -63,17 +63,31 @@ const LATCHES: { name: string; text: string; code: string; tint: string }[] = [
   { name: 'Fuse', text: 'When a backend keeps failing, calls to it stop for a while. Then a few are let through to see if it is back.', code: '503', tint: 'tint-3' },
 ]
 
+const Bolt = ({ open, className }: { open?: boolean; className?: string }) => (
+  <span aria-hidden className={cx('relative h-9 w-20 shrink-0 rounded-full bg-[#3b0f1e]', className)}><span className={cx('absolute top-1.5 left-1.5 h-6 w-9 rounded-full bg-[#fff7f2] transition-transform duration-300', !open && 'translate-x-8 sm:group-hover:translate-x-0')} /></span>
+)
+
+/** On a phone the latches are a stack, and sliding one open shows what it does. From sm up all of it is visible. */
 function Latches() {
+  const [open, setOpen] = useState(0)
   return (
-    <ol className="mt-10 space-y-3">
-      {LATCHES.map((l) => (
-        <li key={l.name} className={cx('group grid items-center gap-x-8 gap-y-2 rounded-lg p-6 text-[#3b0f1e] sm:grid-cols-[11rem_minmax(0,1fr)_auto] sm:p-7', l.tint)}>
-          <h3 className="font-display text-3xl">{l.name}</h3>
-          <p className="max-w-xl text-lg leading-snug">{l.text}</p>
-          <div className="flex items-center gap-4 sm:w-60 sm:justify-end">
+    <ol className="mt-8 space-y-2 sm:mt-10 sm:space-y-3">
+      {LATCHES.map((l, i) => (
+        <li key={l.name} className={cx('group items-center gap-x-8 rounded-[22px] text-[#3b0f1e] sm:grid sm:grid-cols-[11rem_minmax(0,1fr)_auto] sm:rounded-lg sm:p-7', l.tint)}>
+          <h3 className="font-display hidden text-3xl sm:block">{l.name}</h3>
+          <h3 className="sm:hidden">
+            <button type="button" aria-expanded={open === i} aria-controls={`latch-${i}`} onClick={() => setOpen(open === i ? -1 : i)} className="flex w-full cursor-pointer items-center gap-3 rounded-[22px] py-3 pr-3 pl-5 text-left">
+              <span className="font-display mr-auto text-2xl">{l.name}</span>
+              <span className="font-mono text-[13px] font-semibold whitespace-nowrap max-[359px]:hidden">{l.code}</span>
+              <Bolt open={open === i} className="scale-90" />
+            </button>
+          </h3>
+          <div id={`latch-${i}`} className={cx('grid transition-[grid-template-rows,visibility] duration-300 sm:visible sm:block', open === i ? 'visible grid-rows-[1fr]' : 'invisible grid-rows-[0fr]')}>
+            <p className="max-w-xl overflow-hidden text-lg leading-snug max-sm:px-5"><span className="block max-sm:pb-5">{l.text}</span></p>
+          </div>
+          <div className="hidden items-center justify-end gap-4 sm:flex sm:w-60">
             <span className="font-mono text-sm font-semibold whitespace-nowrap">{l.code}</span>
-            {/* A bolt, shot home. It slides back on hover. */}
-            <span aria-hidden className="relative h-9 w-20 shrink-0 rounded-full bg-[#3b0f1e]"><span className="absolute top-1.5 left-1.5 h-6 w-9 translate-x-8 rounded-full bg-[#fff7f2] transition-transform duration-300 group-hover:translate-x-0" /></span>
+            <Bolt />
           </div>
         </li>
       ))}
