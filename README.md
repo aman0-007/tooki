@@ -360,8 +360,9 @@ uses the same addresses, so the new one can't start next to it. Your data is not
 
 ## Contributing
 
-Found a bug or have an idea? [Open an issue](https://github.com/aman0-007/tooki/issues/new). For a pull request,
-please run `make lint` and `make test` first, and read the [design rules](docs/DESIGN.md) before changing the look.
+Bug reports, ideas and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) says how.
+
+Found a security problem? Please report it privately, as described in [SECURITY.md](SECURITY.md).
 
 ## License
 
