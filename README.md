@@ -75,7 +75,7 @@ latches, and they put their crest up when something is wrong. So does this one.
 
 ## Contents
 
-[Open your first door](#open-your-first-door) · [Features](#features) · [How it works](#how-it-works) · [Go public](#go-public) · [Good to know](#good-to-know) · [Settings](#settings) · [Work on it](#work-on-it) · [Project layout](#project-layout) · [Upgrading](#upgrading-from-gateway-x) · [Contributing](#contributing) · [License](#license)
+[Open your first door](#open-your-first-door) · [Features](#features) · [How it works](#how-it-works) · [Go public](#go-public) · [Good to know](#good-to-know) · [Settings](#settings) · [Commands](#commands) · [Work on it](#work-on-it) · [When something goes wrong](#when-something-goes-wrong) · [Project layout](#project-layout) · [Upgrading](#upgrading-from-gateway-x) · [Contributing](#contributing) · [License](#license)
 
 ## Open your first door
 
@@ -97,9 +97,19 @@ make demo    # starts everything, plus a small backend to practise on
 curl http://localhost:8080/your-workspace/test -H "X-API-Key: tki_live_..."
 ```
 
-The request shows up in **Live log** right away. Use `make up` when you don't need the practice backend, and `make down` to stop.
+The request shows up in **Live log** right away. Use `make up` when you don't need the practice backend, and `make down` to stop. Your data stays.
 
-To put it on the internet, see [Go public](#go-public).
+**To use a backend on your own machine**, Tooki has to reach out of its container, and you have to allow that one address:
+
+| | Backend URL of the door | In `.env`, then `make up` |
+| --- | --- | --- |
+| Linux | `http://172.17.0.1:3001` | `UPSTREAM_ALLOW_CIDRS=172.28.0.10/32,172.17.0.1/32` |
+| Docker Desktop | `http://host.docker.internal:3001` | `UPSTREAM_ALLOW_CIDRS=172.28.0.10/32,192.168.65.254/32` |
+
+Your backend must listen on `0.0.0.0`, not only on `localhost`. If your Docker uses another address, this prints it:
+`docker run --rm --add-host=h:host-gateway alpine getent hosts h`
+
+To put Tooki on the internet, see [Go public](#go-public).
 
 A few words you will meet: a **door** is a route, a **knock** is a request, and a door is **tripped** when its backend keeps failing.
 
@@ -153,9 +163,15 @@ cache is skipped. **If both go down**, requests get a `503`. Nobody is let in un
 
 ## Go public
 
-You need a server with Docker Compose 2.24 or newer, and two names that point at it: one for the dashboard, one for your callers.
+You need:
+
+- a server with `git`, `make`, `openssl`, and Docker with Compose 2.24 or newer
+- ports 80 and 443 open to the internet
+- two names whose DNS points at the server: one for the dashboard, one for your callers
 
 ```bash
+git clone https://github.com/aman0-007/tooki.git
+cd tooki
 make setup-prod domain=tooki.example.com api=api.example.com
 make up
 ```
@@ -167,7 +183,9 @@ Then open `https://tooki.example.com` and sign up right away: the first person g
 - **Backups** are made once a day into `backups/` and kept for 14 days. Copy them to another machine, along with `.env`:
   a backup has no encryption key in it, and it can't help if the whole server is gone. The log of single requests is left out.
 - **Disk space:** a million requests take about 350 MB of log. If you get many, lower `LOG_RETENTION_DAYS`.
-- **Updates:** `make backup`, `git pull`, `make up`.
+- **Settings** are in `.env`. Run `make up` after a change. Everything starts again by itself after a reboot.
+- **Updates:** `make backup`, `git pull`, `make up`. The database is brought up to date by itself.
+- **A backend on a private address**, such as another machine in your network, has to be listed in `UPSTREAM_ALLOW_CIDRS`.
 
 ### Alerts
 
@@ -183,7 +201,13 @@ make restore file=backups/tooki-20270131-030000.dump
 ```
 
 A broken file changes nothing, and the data from before stays in the database under another name. Everybody is logged out.
-Keys you revoked after that backup work again, so revoke them once more. On a new server, put your old `.env` there first.
+Keys you revoked after that backup work again, so revoke them once more. On a new server, put your old `.env` and `backups/` there first, then run `make up` before the restore.
+
+### From your own machine to a server
+
+1. On your machine: `make backup`.
+2. On the server: `make setup-prod`, then replace `ENCRYPTION_KEY` in its `.env` with the one from your machine.
+3. Copy the backup into `backups/` on the server, run `make up`, then `make restore`.
 
 ### How much it handles
 
@@ -200,7 +224,7 @@ Keys you revoked after that backup work again, so revoke them once more. On a ne
 - Latency percentiles are estimates from buckets, and the dashboard says so.
 - The first person to sign up gets in, then signups close. Set `SIGNUPS=open` to let others make a workspace of their own;
   they can't see each other's. An older `.env` without this setting stays open.
-- Changing your password logs out every other browser. There is no "forgot password" yet, so keep it somewhere safe.
+- Changing your password logs out every other browser. There is no "forgot password" page; see [below](#when-something-goes-wrong).
 
 ## Settings
 
@@ -221,29 +245,94 @@ Everything is in [`.env.example`](.env.example), with a comment on each. The one
 | `MAX_BODY_BYTES` | `2097152` | Largest request body |
 | `HOST_*_PORT` | `8080`, `8081`, `3000`… | Ports on your machine |
 
+## Commands
+
+| Command | What it does |
+| --- | --- |
+| `make setup` | Writes `.env` for your own machine |
+| `make setup-prod domain=… api=…` | Writes `.env` for a public server |
+| `make up` | Builds and starts everything. Also after changing `.env` or updating |
+| `make demo` | The same, plus a practice backend |
+| `make down` | Stops everything and keeps your data |
+| `make backup` | Makes a backup in `backups/` now |
+| `make restore file=…` | Puts a backup back |
+| `make alert-test` | Sends a test alert |
+| `make loadtest` | Measures a throwaway copy |
+| `make dev` | Dashboard with live reload |
+| `make lint`, `make test`, `make test-all` | Checks; see [Work on it](#work-on-it) |
+| `make migrate-create name=…` | New files for a database change |
+| `make migrate-up`, `make migrate-version` | Apply database changes by hand, or show where you are |
+| `make migrate-down` | **Deletes all data.** Takes every database change back |
+
 ## Work on it
 
 You need Go 1.26.12 or newer and Node.js 22 as well as Docker.
 
 ```bash
+make setup   # once
 make up      # gateway, database, Redis and dashboard
 make dev     # dashboard with live reload on http://localhost:5173
-make lint
-make test
 ```
 
-Tests that need a database are skipped unless you point them at an empty one:
+- **Dashboard:** changes show up on port 5173 as you save.
+- **Gateway:** run `make up` again after changing Go code. It rebuilds what changed.
+- **Database:** `make migrate-create name=add_something` makes two empty files to fill in. `make up` applies them.
+  After changing a query in `backend/internal/database/queries`, run [`sqlc generate`](https://sqlc.dev) in `backend/`.
+- **API:** it is described in [`docs/openapi.yaml`](docs/openapi.yaml). After changing it, run `npm run gen:api` in `frontend/`.
+  You can read it at <http://localhost:3000/docs>.
 
-```bash
-export TEST_DATABASE_URL='postgres://user:pass@localhost:5432/test?sslmode=disable'
-export TEST_REDIS_URL='redis://localhost:6379/9'
-```
+### Tests
 
-The API is described in [`docs/openapi.yaml`](docs/openapi.yaml). After changing it, run `npm run gen:api` in `frontend/`.
-Every push and pull request runs the tests and starts the whole stack in Docker ([`ci.yml`](.github/workflows/ci.yml)).
+| | What it checks |
+| --- | --- |
+| `make lint` | Code style and types of the dashboard |
+| `make test` | Everything that needs no database. The rest is skipped |
+| `make test-all` | Everything, in a throwaway database next to your own. Needs `make up` |
+| `bash scripts/test-prod.sh` | The production setup on `https://localhost`: alerts, backup, restore. Only in a fresh clone, with nothing else on ports 80 and 443 |
+
+
+Every push and pull request runs all of them ([`ci.yml`](.github/workflows/ci.yml)).
 
 The [website](https://aman0-007.github.io/tooki/) is the landing page on its own, published by [`pages.yml`](.github/workflows/pages.yml).
 Build it with `npm run build:site`. There is no server behind it, so it links here instead of to a login.
+
+## When something goes wrong
+
+First look at `docker compose ps` and `docker compose logs gateway`.
+
+| What you see | What to do |
+| --- | --- |
+| `Not starting: the database still has the example password` | Set your own in `POSTGRES_PASSWORD` and in `DATABASE_URL`. `make setup-prod` does it for you |
+| `password authentication failed` | The database keeps the password from its first start. Put the old one back in `.env` |
+| `port is already allocated` | Change the matching `HOST_*_PORT` in `.env`. In production, stop what uses port 80 or 443 |
+| The public page has no valid certificate | Both names must point at the server, with ports 80 and 443 open. See `docker compose logs caddy` |
+| You can't create a door to a private address | List it in `UPSTREAM_ALLOW_CIDRS` |
+| Callers get `401` | The key is missing, wrong, revoked or expired |
+| Callers get `429` | They are over the limit of the door or key, or the shield stopped them. `Retry-After` says how long |
+| Callers get `503` and the door is tripped | Your backend keeps failing. Fix it, and the door opens again by itself |
+| You log in and land on the login page again | The cookie needs HTTPS or `localhost` |
+
+<details>
+<summary>You forgot your password</summary>
+
+Whoever runs the server can set a new one, by borrowing it from a second workspace:
+
+1. Set `SIGNUPS=open` in `.env` and run `make up`.
+2. Sign up again with another email, such as `new@example.com`, and the password you want.
+3. Copy that password to your account and delete the second one:
+
+   ```bash
+   docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" "$POSTGRES_DB"'
+   ```
+   ```sql
+   UPDATE users SET session_epoch = session_epoch + 1,
+     password_hash = (SELECT password_hash FROM users WHERE email = 'new@example.com')
+   WHERE email = 'you@example.com';
+   DELETE FROM users WHERE email = 'new@example.com';
+   ```
+4. Set `SIGNUPS=first` again and run `make up`.
+
+</details>
 
 ## Project layout
 
@@ -254,8 +343,9 @@ Build it with `npm run build:site`. There is no server behind it, so it links he
 | `backend/internal/database` | Migrations and SQL queries |
 | `frontend/src` | The dashboard: `pages`, `components`, `lib` |
 | `deploy` | nginx, Caddy, backup and load test setup |
+| `backend/cmd/loadtest` | The load test |
 | `scripts` | Production setup, restore and the production test |
-| `docs` | [Specification](docs/SPEC.md), [design rules](docs/DESIGN.md), [security review](docs/REVIEW.md), brand files |
+| `docs` | [Specification](docs/SPEC.md), [design rules](docs/DESIGN.md), [security review](docs/REVIEW.md), [load test](docs/LOADTEST.md), brand files |
 
 ## Upgrading from Gateway X
 

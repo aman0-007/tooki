@@ -5,7 +5,7 @@ MIGRATIONS_DIR := $(CURDIR)/backend/internal/database/migrations
 MIGRATE_IMAGE  := migrate/migrate:v4.18.1
 MIGRATE        := docker run --rm --network tooki -v $(MIGRATIONS_DIR):/migrations $(MIGRATE_IMAGE) -path=/migrations -database "$(DATABASE_URL)"
 
-.PHONY: setup setup-prod backup restore alert-test loadtest up demo down migrate-up migrate-down migrate-version migrate-create test lint dev
+.PHONY: setup setup-prod backup restore alert-test loadtest test-all up demo down migrate-up migrate-down migrate-version migrate-create test lint dev
 
 # Creates .env with a fresh encryption key. Never overwrites an existing one.
 setup:
@@ -60,11 +60,23 @@ migrate-create:
 	docker run --rm --user $$(id -u):$$(id -g) -v $(MIGRATIONS_DIR):/migrations $(MIGRATE_IMAGE) create -ext sql -dir /migrations -seq -digits 6 $(name)
 
 # Tests that need PostgreSQL and Redis are skipped unless TEST_DATABASE_URL and TEST_REDIS_URL are set.
-test:
+test: frontend/node_modules
 	cd backend && go vet ./... && go test ./...
 	cd frontend && npm test
 
-lint:
+# Every test, against a throwaway database next to your own. Needs "make up".
+test-all: frontend/node_modules
+	docker compose exec -T postgres psql -q -U $(POSTGRES_USER) -d postgres -c 'DROP DATABASE IF EXISTS tooki_test' -c 'CREATE DATABASE tooki_test'
+	cat $(MIGRATIONS_DIR)/*.up.sql | docker compose exec -T postgres psql -q -v ON_ERROR_STOP=1 -U $(POSTGRES_USER) -d tooki_test
+	cd backend && go vet ./... && \
+	  TEST_DATABASE_URL="postgres://$(POSTGRES_USER):$(POSTGRES_PASSWORD)@localhost:$(HOST_POSTGRES_PORT)/tooki_test?sslmode=disable" \
+	  TEST_REDIS_URL="redis://localhost:$(HOST_REDIS_PORT)/9" go test -race -p 1 ./...
+	cd frontend && npm test
+
+frontend/node_modules:
+	cd frontend && npm ci
+
+lint: frontend/node_modules
 	cd frontend && npm run lint && npx tsc -b
 
 # Dashboard with live reload on http://localhost:5173, against the running gateway.

@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: Tooki Control Plane API
-  version: 0.5.0
+  version: 1.0.0
   description: |
     Management API on :8081. Authentication is a server-side session in the `tki_session`
     cookie (HttpOnly, SameSite=Lax). Every state-changing request (POST/PATCH/DELETE,
